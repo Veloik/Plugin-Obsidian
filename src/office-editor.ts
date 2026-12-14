@@ -4,7 +4,7 @@ import { clamp } from "./tools";
 import {
 	readNotes, setNotes,
 	Align, FormatOp, OfficeKind, OfficeSession, TableAction, addPicture, addShape, addSlide, addTextBox, changeIndent, countWords, currentStyle,
-	deleteSlide, documentOutline, duplicateShape, duplicateSlide, findText, focusParagraph, formatSelection, formatState, insertImage,
+	deleteSlide, documentOutline, duplicateShape, duplicateSlide, findText, focusParagraph, formatSelection, formatState, friendlyStyleName, insertImage,
 	insertPageBreak, insertTable, listKinds, moveSlide, openOffice, paintDocx, paintSlide, paragraphStyles, removeShape, reorderShape,
 	TRANSITION_SPEEDS, TransitionDir, TransitionKind, SlideTransition, linkTarget, readTransition, setTransition, setAlignment, setParagraphStyle, setShapeFill, setShapeFrame, setSlideBackground, shapeElementFor, shapeInfoOf, slideLayouts, slideTitle,
 	stepSize, tableEdit, tableInfo, toggleList
@@ -150,7 +150,15 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 		const active = editable(doc0.activeElement);
 		return active ?? (lastEl && page.contains(lastEl) ? lastEl : null);
 	};
-	const format = (op: FormatOp) => { const el = target(); if (el) formatSelection(doc, el, op, lastRange); };
+	const format = (op: FormatOp) => {
+		const el = target();
+		if (!el) return;
+		formatSelection(doc, el, op, lastRange);
+		const selection = doc0.defaultView?.getSelection();
+		if (selection?.rangeCount && page.contains(selection.anchorNode)) {
+			lastRange = selection.getRangeAt(0).cloneRange();
+		}
+	};
 
 	// ---- ribbon parts ----
 	const group = () => ribbon.createDiv({ cls: "notelens-office-group" });
@@ -242,22 +250,26 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 	fontSelect.createEl("option", { value: "", text: tr("Fuente") });
 	for (const name of FONTS) fontSelect.createEl("option", { value: name, text: name });
 	fontSelect.addEventListener("pointerdown", (e) => e.stopPropagation());
-	fontSelect.onchange = () => { if (fontSelect.value) format({ kind: "font", name: fontSelect.value }); fontSelect.value = ""; };
+	fontSelect.onchange = () => {
+		if (fontSelect.value) format({ kind: "font", name: fontSelect.value });
+		refresh();
+	};
 	const bump = (direction: 1 | -1) => {
 		const el = target();
-		if (el) format({ kind: "size", pt: stepSize(formatState(doc, el, lastRange).pt || 12, direction) });
+		if (el) { format({ kind: "size", pt: stepSize(formatState(doc, el, lastRange).pt || 12, direction) }); refresh(); }
 	};
-	tool(fontGroup, "minus", tr("Reducir tamaño de letra"), () => bump(-1));
-	const sizeOut = fontGroup.createSpan({ cls: "notelens-office-size", text: "–" });
-	tool(fontGroup, "plus", tr("Aumentar tamaño de letra"), () => bump(1));
+	const stepper = fontGroup.createDiv({ cls: "notelens-office-stepper" });
+	tool(stepper, "minus", tr("Reducir tamaño de letra"), () => bump(-1));
+	const sizeOut = stepper.createSpan({ cls: "notelens-office-size is-empty", text: "pt" });
+	tool(stepper, "plus", tr("Aumentar tamaño de letra"), () => bump(1));
 
 	const marks = group();
 	const flagButtons = new Map<string, HTMLElement>();
 	for (const [icon, tag, label] of [["bold", "b", tr("Negrita")], ["italic", "i", tr("Cursiva")], ["underline", "u", tr("Subrayado")]] as const) {
-		flagButtons.set(tag, tool(marks, icon, label, () => format({ kind: "flag", tag })));
+		flagButtons.set(tag, tool(marks, icon, label, () => { format({ kind: "flag", tag }); refresh(); }));
 	}
-	const textColor = colorTool(marks, "palette", tr("Color del texto"), SWATCHES, (hex) => { if (hex) format({ kind: "color", hex }); });
-	colorTool(marks, "highlighter", tr("Resaltar texto"), HIGHLIGHTS, (hex) => format({ kind: "highlight", hex }), true);
+	const textColor = colorTool(marks, "palette", tr("Color del texto"), SWATCHES, (hex) => { if (hex) { format({ kind: "color", hex }); refresh(); } });
+	colorTool(marks, "highlighter", tr("Resaltar texto"), HIGHLIGHTS, (hex) => { format({ kind: "highlight", hex }); refresh(); }, true);
 
 	const aligns = group();
 	const alignButtons = new Map<Align, HTMLElement>();
@@ -274,9 +286,29 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 		const state = formatState(doc, el, lastRange);
 		for (const [tag, btn] of flagButtons) btn.toggleClass("is-on", state[tag as "b" | "i" | "u"]);
 		for (const [align, btn] of alignButtons) btn.toggleClass("is-on", state.align === align);
-		sizeOut.setText(state.pt ? String(state.pt) : "–");
+		sizeOut.setText(state.pt > 0 ? String(state.pt) : "pt");
+		sizeOut.toggleClass("is-empty", !(state.pt > 0));
 		textColor.bar.style.background = state.color ? `#${state.color}` : "transparent";
-		if (styleSelect) styleSelect.value = currentStyle(doc, el);
+		const matchedFont = FONTS.find(f => f.toLowerCase() === state.font.toLowerCase()) ?? "";
+		fontSelect.value = matchedFont;
+		if (styleSelect) {
+			const id = currentStyle(doc, el);
+			const existing = Array.from(styleSelect.options).find(opt => !opt.dataset.dynamic && (opt.value === id || opt.value.toLowerCase() === id.toLowerCase()));
+			const dyn = styleSelect.querySelector<HTMLOptionElement>("option[data-dynamic='1']");
+			if (existing) {
+				dyn?.remove();
+				styleSelect.value = existing.value;
+			} else if (id) {
+				const opt = dyn ?? styleSelect.createEl("option");
+				opt.dataset.dynamic = "1";
+				opt.value = id;
+				opt.setText(friendlyStyleName(id));
+				styleSelect.value = id;
+			} else if (styleSelect.options.length) {
+				dyn?.remove();
+				styleSelect.selectedIndex = 0;
+			}
+		}
 	});
 	page.addEventListener("focusin", (e) => { lastEl = editable(e.target as Node) ?? lastEl; refresh(); });
 
@@ -286,19 +318,23 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 	const prepare = async (blob: Blob): Promise<{ data: Uint8Array; ext: string; w: number; h: number } | null> => {
 		try {
 			const bitmap = await createImageBitmap(blob);
-			const keep = /^image\/(png|jpe?g|gif|bmp)$/.test(blob.type);
-			let out = blob;
-			if (!keep) {
-				const canvas = createEl("canvas");
-				canvas.width = bitmap.width;
-				canvas.height = bitmap.height;
-				canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-				const converted = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
-				if (!converted) return null;
-				out = converted;
+			try {
+				const keep = /^image\/(png|jpe?g|gif|bmp)$/.test(blob.type);
+				let out = blob;
+				if (!keep) {
+					const canvas = createEl("canvas");
+					canvas.width = bitmap.width;
+					canvas.height = bitmap.height;
+					canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+					const converted = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+					if (!converted) return null;
+					out = converted;
+				}
+				const ext = out.type === "image/jpeg" ? "jpg" : out.type.split("/")[1] ?? "png";
+				return { data: new Uint8Array(await out.arrayBuffer()), ext, w: bitmap.width, h: bitmap.height };
+			} finally {
+				bitmap.close();
 			}
-			const ext = out.type === "image/jpeg" ? "jpg" : out.type.split("/")[1] ?? "png";
-			return { data: new Uint8Array(await out.arrayBuffer()), ext, w: bitmap.width, h: bitmap.height };
 		} catch {
 			return null;
 		}
@@ -350,16 +386,35 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 	doc.onChange = () => { schedule(); refreshHistory(); afterChange?.(); };
 	const cleanups: (() => void)[] = [];
 	let resizer: ResizeObserver | null = null;
+	const syncRibbonFade = () => {
+		const canScroll = ribbon.scrollWidth > ribbon.clientWidth + 4;
+		ribbon.toggleClass("has-fade-left", canScroll && ribbon.scrollLeft > 4);
+		ribbon.toggleClass("has-fade-right", canScroll && ribbon.scrollLeft + ribbon.clientWidth < ribbon.scrollWidth - 4);
+	};
+	ribbon.addEventListener("scroll", syncRibbonFade, { passive: true });
+	const ribbonObserver = new ResizeObserver(syncRibbonFade);
+	ribbonObserver.observe(ribbon);
+	cleanups.push(() => {
+		ribbon.removeEventListener("scroll", syncRibbonFade);
+		ribbonObserver.disconnect();
+	});
 
 	// ---- keys that belong to the editor ----
 	root.addEventListener("keydown", (e) => {
 		const mod = e.ctrlKey || e.metaKey;
 		if (!mod) return;
 		const key = e.key.toLowerCase();
-		if (key === "z" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); undo(); }
-		else if (key === "y" || (key === "z" && e.shiftKey)) { e.preventDefault(); e.stopPropagation(); redo(); }
+		const inFind = findBar.contains(e.target as Node);
+		if (!inFind && key === "z" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); undo(); }
+		else if (!inFind && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); e.stopPropagation(); redo(); }
 		else if (key === "s") { e.preventDefault(); e.stopPropagation(); void save(); }
 		else if (key === "f" && kind === "docx") { e.preventDefault(); e.stopPropagation(); openFind(); }
+		else if (!e.altKey && !e.shiftKey && (key === "b" || key === "i" || key === "u") && editable(e.target as Node)) {
+			e.preventDefault();
+			e.stopPropagation();
+			format({ kind: "flag", tag: key });
+			refresh();
+		}
 	}, true);
 
 	// ---- Word ----
@@ -462,6 +517,7 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 		refreshOutline();
 		refreshStats();
 		refreshHistory();
+		syncRibbonFade();
 		return finish();
 	}
 
@@ -493,6 +549,7 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 		}
 	});
 	let armed: number | null = null;
+	cleanups.push(() => { if (armed !== null) { window.clearTimeout(armed); armed = null; } });
 	const del = tool(slideGroup, "trash-2", tr("Eliminar diapositiva"), () => {
 		if (armed === null) {
 			del.addClass("is-armed");
@@ -531,6 +588,7 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 
 	let thumbs: HTMLElement[] = [];
 	let lazy: IntersectionObserver | null = null;
+	cleanups.push(() => { lazy?.disconnect(); lazy = null; });
 	current = clamp(host.initialSlide ?? 0, 0, doc.slides.length - 1);
 	const paintThumb = (index: number) => {
 		const holder = thumbs[index]?.querySelector<HTMLElement>(".notelens-thumb-slide");
@@ -871,6 +929,7 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 	rebuildDeck();
 	showSlide(current);
 	refreshHistory();
+	syncRibbonFade();
 	return finish();
 
 	function finish(): OfficeEditor {

@@ -15,7 +15,7 @@ const obsidianStub = {
 	setup(build) {
 		build.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "obsidian-stub" }));
 		build.onLoad({ filter: /.*/, namespace: "obsidian-stub" }, () => ({
-			contents: 'export function getLanguage() { return "es"; }',
+			contents: 'export function getLanguage() { return "es"; } export class Modal {} export class Setting {} export function setIcon() {}',
 			loader: "js"
 		}));
 	}

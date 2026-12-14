@@ -1,6 +1,8 @@
 node_modules/
 dev-harness/node_modules/
-/assets/
+/assets/*
+!/assets/notelens-promo.jpg
+!/assets/notelens-promo.mp4
 /dist/
 /NoteLens-promo.mp4
 /NoteLens-promo-*.mp4

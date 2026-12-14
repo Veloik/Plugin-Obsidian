@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.5.0
+
+### Added
+
+- Redesigned Obsidian Settings Studio: hero card with version badge and two-click reset, category filter pills (*All / Board / Tools / Ink & gestures / AI & translator*), an interactive live mini-board preview that reflects paper and tool defaults in real time, Lucide-icon section cards, and inline slider value badges.
+- Highlighter popover live felt-tip stroke preview, live size/opacity badges in tool popover headers (`Bolígrafo`, `Resaltador`, `Goma`, `Formas`), and active selection rings on color swatches.
+- Chart light-paper theme adaptation and gridline toggle (`showGrid`) in the Chart Editor, reacting immediately when the board's paper switches between dark and light.
+
+### Improved
+
+- Floating glass toolbars (`onenote-ribbon-dock`, insert/document docks, quick tags) and in-board background quick settings (`Formato del fondo`) refined with balanced swatch grids, synced inputs, and a clean two-column action footer.
+- Scatter charts automatically compute comfortable padded axis bounds and clip data points neatly within the plot area.
+- Word (`.docx`) formatting reliably toggles bold, italic, underline, and strikethrough across nested inline runs, keeps ribbon font and friendly style names synchronized, and prevents `Ctrl+Z/Y` conflicts inside the Find bar.
+
+### Fixed
+
+- Proper cleanup of `pdfjs` document proxies and `IntersectionObserver` instances on embed teardown, plus full `pointerdown` isolation on interactive embed header controls and complete English translations across charts, embeds, and Settings Studio.
+
 ## 3.4.1
 
 ### Added

@@ -2916,7 +2916,53 @@ var en = {
   "R\xE1pida": "Fast",
   "Lenta": "Slow",
   "Vista previa": "Preview",
-  "Aplicar a todas las diapositivas": "Apply to every slide"
+  "Aplicar a todas las diapositivas": "Apply to every slide",
+  "Barras": "Bars",
+  "L\xEDneas": "Lines",
+  "\xC1rea": "Area",
+  "Circular": "Pie",
+  "Dispersi\xF3n (x, y)": "Scatter (x, y)",
+  "Funci\xF3n y = f(x)": "Function y = f(x)",
+  "Cuadr\xEDcula": "Grid",
+  "Serie {p0}": "Series {p0}",
+  "Escribe filas como \xABLunes; 4; 2\xBB": "Write rows like \u201CMon; 4; 2\u201D",
+  "Escribe pares \xABx; y\xBB en cada l\xEDnea": "Write \u201Cx; y\u201D pairs, one per line",
+  "Escribe una funci\xF3n por l\xEDnea, p. ej. sin(x)": "Write one function per line, e.g. sin(x)",
+  "Escribe filas como \xABTeor\xEDa; 40\xBB": "Write rows like \u201CTheory; 40\u201D",
+  "total": "total",
+  "m\xEDn": "min",
+  "m\xE1x": "max",
+  "Normal": "Normal",
+  "T\xEDtulo 1": "Heading 1",
+  "T\xEDtulo 2": "Heading 2",
+  "T\xEDtulo 3": "Heading 3",
+  "T\xEDtulo 4": "Heading 4",
+  "Subt\xEDtulo": "Subtitle",
+  "Cita": "Quote",
+  "P\xE1gina anterior": "Previous page",
+  "P\xE1gina siguiente": "Next page",
+  "Subt\xEDtulos": "Subtitles",
+  "V\xEDdeo web": "Web video",
+  "ARCHIVO": "FILE",
+  "Nota: ": "Note: ",
+  "Pizarra: ": "Board: ",
+  "Visor flotante": "Floating viewer",
+  "Ventana compacta con navegaci\xF3n p\xE1gina a p\xE1gina.": "Compact window with page-by-page navigation.",
+  "P\xE1ginas en el lienzo": "Pages on the canvas",
+  "Cada p\xE1gina se pega verticalmente sobre la pizarra \u2014 ideal para rellenar ejercicios encima con el l\xE1piz.": "Each page is laid out vertically on the board \u2014 ideal for filling in exercises with the stylus.",
+  "Pizarra infinita, tinta vectorial, Word/PowerPoint y estudio local en Obsidian.": "Infinite board, vector ink, Word/PowerPoint, and local study tools in Obsidian.",
+  "Restablecer ajustes": "Reset settings",
+  "\xBFConfirmar restablecimiento?": "Confirm reset?",
+  "Ajustes restablecidos a los valores por defecto.": "Settings reset to defaults.",
+  "Todo": "All",
+  "Tinta y gestos": "Ink & gestures",
+  "IA y traductor": "AI & translator",
+  "Vista previa en vivo": "Live preview",
+  "Recordatorio": "Reminder",
+  "Amarillo": "Yellow",
+  "Naranja": "Orange",
+  "Lila": "Lilac",
+  "Blanco roto": "Off-white"
 };
 
 // src/i18n.ts
@@ -28328,8 +28374,6 @@ var DEFAULT_CHART = {
   title: "",
   data: "# Serie A; Serie B\nLunes; 4; 2\nMartes; 6; 3\nMi\xE9rcoles; 5; 5\nJueves; 8; 4\nViernes; 7; 6",
   functions: "sin(x)\nx^2/10 - 1",
-  xMin: -10,
-  xMax: 10,
   showLegend: true,
   showGrid: true
 };
@@ -28360,7 +28404,7 @@ function parseChartData(text2) {
   }
   const count = Math.max(0, ...rows.map((r) => r.values.length));
   const series = Array.from({ length: count }, (_3, i4) => ({
-    name: names?.[i4] ?? `Serie ${i4 + 1}`,
+    name: names?.[i4] ?? tr("Serie {p0}", { p0: i4 + 1 }),
     values: rows.map((r) => r.values[i4] ?? 0)
   }));
   return { labels: rows.map((r) => r.label), series };
@@ -28388,28 +28432,67 @@ function shade(hex, amount) {
   const mix = (c3) => Math.round(amount >= 0 ? c3 + (255 - c3) * amount : c3 * (1 + amount));
   return `rgb(${mix(n >> 16 & 255)}, ${mix(n >> 8 & 255)}, ${mix(n & 255)})`;
 }
-var INK = "#e8eefc";
-var MUTED = "#8b9bb4";
 var FONT = "-apple-system, 'Segoe UI', sans-serif";
 var easeOut = (t3) => 1 - Math.pow(1 - t3, 3);
-function drawChart(canvas, spec, cssWidth, cssHeight, progress = 1) {
+function chartTheme(light) {
+  if (light) {
+    return {
+      bgTop: "#ffffff",
+      bgBottom: "#f4f7fb",
+      ink: "#0f172a",
+      muted: "#64748b",
+      grid: "rgba(15, 23, 42, 0.10)",
+      axis: "rgba(15, 23, 42, 0.28)",
+      originAxis: "rgba(15, 23, 42, 0.45)",
+      label: "#334155",
+      legend: "#1e293b",
+      dotFill: "#ffffff",
+      pieLabel: "#ffffff",
+      pieShadow: "rgba(15, 23, 42, 0.16)",
+      r2Bg: "rgba(219, 39, 119, 0.10)",
+      r2Ink: "#be185d",
+      emptyBorder: "rgba(15, 23, 42, 0.22)",
+      glow: false
+    };
+  }
+  return {
+    bgTop: "#131d36",
+    bgBottom: "#0b1222",
+    ink: "#e8eefc",
+    muted: "#8b9bb4",
+    grid: "rgba(148, 163, 184, 0.22)",
+    axis: "rgba(203, 213, 225, 0.4)",
+    originAxis: "rgba(226, 232, 240, 0.55)",
+    label: "#c3cfe6",
+    legend: "#dbe4f5",
+    dotFill: "#0b1222",
+    pieLabel: "#ffffff",
+    pieShadow: "rgba(0, 0, 0, 0.45)",
+    r2Bg: "rgba(244, 114, 182, 0.16)",
+    r2Ink: "#f9a8d4",
+    emptyBorder: "rgba(148, 163, 184, 0.35)",
+    glow: true
+  };
+}
+function drawChart(canvas, spec, cssWidth, cssHeight, progress = 1, options) {
   const dpr = Math.min(3, window.devicePixelRatio || 1) * 1.5;
   canvas.width = Math.max(1, Math.round(cssWidth * dpr));
   canvas.height = Math.max(1, Math.round(cssHeight * dpr));
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  const th = chartTheme(!!options?.light);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssWidth, cssHeight);
   const back = ctx.createLinearGradient(0, 0, 0, cssHeight);
-  back.addColorStop(0, "#131d36");
-  back.addColorStop(1, "#0b1222");
+  back.addColorStop(0, th.bgTop);
+  back.addColorStop(1, th.bgBottom);
   ctx.fillStyle = back;
   ctx.fillRect(0, 0, cssWidth, cssHeight);
   ctx.font = `12px ${FONT}`;
   ctx.textBaseline = "middle";
   let top = 14;
-  if (spec.title) {
-    ctx.fillStyle = INK;
+  if (spec.title && options?.showTitle !== false) {
+    ctx.fillStyle = th.ink;
     ctx.font = `650 15px ${FONT}`;
     ctx.textAlign = "center";
     ctx.fillText(spec.title, cssWidth / 2, 20);
@@ -28418,25 +28501,25 @@ function drawChart(canvas, spec, cssWidth, cssHeight, progress = 1) {
   }
   const p3 = easeOut(Math.max(0, Math.min(1, progress)));
   if (spec.type === "pie") {
-    drawPie(ctx, spec, cssWidth, cssHeight, top, p3);
+    drawPie(ctx, spec, cssWidth, cssHeight, top, p3, th);
     return;
   }
   if (spec.type === "function") {
-    drawFunctions(ctx, spec, cssWidth, cssHeight, top, p3);
+    drawFunctions(ctx, spec, cssWidth, cssHeight, top, p3, th);
     return;
   }
   if (spec.type === "scatter") {
-    drawScatter(ctx, spec, cssWidth, cssHeight, top, p3);
+    drawScatter(ctx, spec, cssWidth, cssHeight, top, p3, th);
     return;
   }
-  drawSeries(ctx, spec, cssWidth, cssHeight, top, p3);
+  drawSeries(ctx, spec, cssWidth, cssHeight, top, p3, th);
 }
-function frame(ctx, w3, h3, top, xMin, xMax, yMin, yMax, legendRows, xGrid = false) {
+function frame(ctx, w3, h3, top, xMin, xMax, yMin, yMax, legendRows, th, showGrid, xGrid = false) {
   const plot = { x0: 48, y0: top + 10, x1: w3 - 20, y1: h3 - 32 - legendRows * 20, xMin, xMax, yMin, yMax };
   ctx.lineWidth = 1;
   ctx.setLineDash([2, 5]);
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
-  if (xGrid) {
+  ctx.strokeStyle = th.grid;
+  if (showGrid && xGrid) {
     const xStep = niceStep(xMax - xMin, 6);
     for (let v3 = Math.ceil(xMin / xStep) * xStep; v3 <= xMax + 1e-9; v3 += xStep) {
       const x4 = plot.x0 + (v3 - xMin) / (xMax - xMin) * (plot.x1 - plot.x0);
@@ -28446,26 +28529,28 @@ function frame(ctx, w3, h3, top, xMin, xMax, yMin, yMax, legendRows, xGrid = fal
       ctx.stroke();
     }
   }
-  ctx.fillStyle = MUTED;
+  ctx.fillStyle = th.muted;
   ctx.textAlign = "right";
   const yStep = niceStep(yMax - yMin, 5);
   for (let v3 = Math.ceil(yMin / yStep) * yStep; v3 <= yMax + 1e-9; v3 += yStep) {
     const y3 = plot.y1 - (v3 - yMin) / (yMax - yMin) * (plot.y1 - plot.y0);
-    ctx.beginPath();
-    ctx.moveTo(plot.x0, y3);
-    ctx.lineTo(plot.x1, y3);
-    ctx.stroke();
+    if (showGrid) {
+      ctx.beginPath();
+      ctx.moveTo(plot.x0, y3);
+      ctx.lineTo(plot.x1, y3);
+      ctx.stroke();
+    }
     ctx.fillText(formatTick(v3), plot.x0 - 8, y3);
   }
   ctx.setLineDash([]);
-  ctx.strokeStyle = "rgba(203, 213, 225, 0.4)";
+  ctx.strokeStyle = th.axis;
   ctx.beginPath();
   ctx.moveTo(plot.x0, plot.y1);
   ctx.lineTo(plot.x1, plot.y1);
   ctx.stroke();
   return plot;
 }
-function legend(ctx, names, w3, h3) {
+function legend(ctx, names, w3, h3, th) {
   ctx.textAlign = "left";
   ctx.font = `12px ${FONT}`;
   let x4 = 48;
@@ -28480,7 +28565,7 @@ function legend(ctx, names, w3, h3) {
     ctx.beginPath();
     ctx.arc(x4 + 5, y3, 5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "#dbe4f5";
+    ctx.fillStyle = th.legend;
     ctx.fillText(names[i4], x4 + 16, y3);
     x4 += width + 10;
   }
@@ -28496,10 +28581,10 @@ function smoothPath(ctx, pts) {
     ctx.bezierCurveTo(p12.x + (p22.x - p0.x) / 6, c1y, p22.x - (p3.x - p12.x) / 6, c2y, p22.x, p22.y);
   }
 }
-function drawSeries(ctx, spec, w3, h3, top, progress) {
+function drawSeries(ctx, spec, w3, h3, top, progress, th) {
   const data = parseChartData(spec.data);
   if (!data.labels.length || !data.series.length) {
-    empty(ctx, w3, h3, "Escribe filas como \xABLunes; 4; 2\xBB");
+    empty(ctx, w3, h3, tr("Escribe filas como \xABLunes; 4; 2\xBB"), th);
     return;
   }
   const all = data.series.flatMap((s3) => s3.values);
@@ -28510,11 +28595,11 @@ function drawSeries(ctx, spec, w3, h3, top, progress) {
   yMin = spec.yMin ?? (yMin < 0 ? yMin - pad : yMin);
   yMax = spec.yMax ?? yMax + pad;
   const showLegend = spec.showLegend !== false && data.series.length > 1;
-  const plot = frame(ctx, w3, h3, top, 0, data.labels.length, yMin, yMax, showLegend ? 1 : 0);
+  const plot = frame(ctx, w3, h3, top, 0, data.labels.length, yMin, yMax, showLegend ? 1 : 0, th, spec.showGrid !== false);
   const slot = (plot.x1 - plot.x0) / data.labels.length;
   const yOf = (v3) => plot.y1 - (v3 - yMin) / (yMax - yMin) * (plot.y1 - plot.y0);
   const zero2 = yOf(Math.max(yMin, Math.min(yMax, 0)));
-  ctx.fillStyle = "#c3cfe6";
+  ctx.fillStyle = th.label;
   ctx.textAlign = "center";
   data.labels.forEach((label2, i4) => ctx.fillText(label2.length > 12 ? label2.slice(0, 11) + "\u2026" : label2, plot.x0 + slot * (i4 + 0.5), plot.y1 + 14));
   if (spec.type === "bar") {
@@ -28537,7 +28622,7 @@ function drawSeries(ctx, spec, w3, h3, top, progress) {
         ctx.roundRect(x4, Math.min(y3, zero2), Math.max(1, bar - 2), height, v3 >= 0 ? [radius, radius, 0, 0] : [0, 0, radius, radius]);
         ctx.fill();
         if (labelled && progress > 0.75) {
-          ctx.fillStyle = INK;
+          ctx.fillStyle = th.ink;
           ctx.font = `600 11px ${FONT}`;
           ctx.textAlign = "center";
           ctx.fillText(formatTick(v3), x4 + (bar - 2) / 2, v3 >= 0 ? y3 - 8 : y3 + height + 9);
@@ -28571,15 +28656,17 @@ function drawSeries(ctx, spec, w3, h3, top, progress) {
       ctx.lineWidth = 2.8;
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 8;
+      if (th.glow) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 8;
+      }
       ctx.stroke();
       ctx.shadowBlur = 0;
       if (slot > 22 || pts.length <= 12) {
         for (const pt2 of pts) {
           ctx.beginPath();
           ctx.arc(pt2.x, pt2.y, 4.6, 0, Math.PI * 2);
-          ctx.fillStyle = "#0b1222";
+          ctx.fillStyle = th.dotFill;
           ctx.fill();
           ctx.lineWidth = 2.4;
           ctx.strokeStyle = color;
@@ -28589,22 +28676,26 @@ function drawSeries(ctx, spec, w3, h3, top, progress) {
     });
     ctx.restore();
   }
-  if (showLegend) legend(ctx, data.series.map((s3) => s3.name), w3, h3);
+  if (showLegend) legend(ctx, data.series.map((s3) => s3.name), w3, h3, th);
 }
-function drawScatter(ctx, spec, w3, h3, top, progress) {
+function drawScatter(ctx, spec, w3, h3, top, progress, th) {
   const points = spec.data.split(/\r?\n/).map((l3) => l3.trim()).filter((l3) => l3 && !l3.startsWith("#")).map((l3) => {
     const parts = l3.split(/[;\t]|,(?=\s*-?\d)/).map(toNumber);
     return parts.length >= 2 && parts.slice(0, 2).every(Number.isFinite) ? { x: parts[0], y: parts[1] } : null;
   }).filter((p3) => !!p3);
   if (!points.length) {
-    empty(ctx, w3, h3, "Escribe pares \xABx; y\xBB en cada l\xEDnea");
+    empty(ctx, w3, h3, tr("Escribe pares \xABx; y\xBB en cada l\xEDnea"), th);
     return;
   }
   const xs = points.map((p3) => p3.x), ys = points.map((p3) => p3.y);
-  const xMin = spec.xMin ?? Math.min(...xs), xMax = spec.xMax ?? Math.max(...xs);
-  const yMin = spec.yMin ?? Math.min(...ys), yMax = spec.yMax ?? Math.max(...ys);
-  const plot = frame(ctx, w3, h3, top, xMin, xMax === xMin ? xMin + 1 : xMax, yMin, yMax === yMin ? yMin + 1 : yMax, 0, true);
-  xAxisTicks(ctx, plot);
+  const rawXMin = Math.min(...xs), rawXMax = Math.max(...xs);
+  const rawYMin = Math.min(...ys), rawYMax = Math.max(...ys);
+  const xPad = (rawXMax - rawXMin || 1) * 0.07;
+  const yPad = (rawYMax - rawYMin || 1) * 0.07;
+  const xMin = spec.xMin ?? rawXMin - xPad, xMax = spec.xMax ?? rawXMax + xPad;
+  const yMin = spec.yMin ?? rawYMin - yPad, yMax = spec.yMax ?? rawYMax + yPad;
+  const plot = frame(ctx, w3, h3, top, xMin, xMax === xMin ? xMin + 1 : xMax, yMin, yMax === yMin ? yMin + 1 : yMax, 0, th, spec.showGrid !== false, true);
+  xAxisTicks(ctx, plot, th);
   const xOf = (x4) => plot.x0 + (x4 - plot.xMin) / (plot.xMax - plot.xMin) * (plot.x1 - plot.x0);
   const yOf = (y3) => plot.y1 - (y3 - plot.yMin) / (plot.yMax - plot.yMin) * (plot.y1 - plot.y0);
   if (points.length >= 3) {
@@ -28631,19 +28722,25 @@ function drawScatter(ctx, spec, w3, h3, top, progress) {
         const label2 = `R\xB2 = ${r22.toFixed(2)}`;
         ctx.font = `600 11px ${FONT}`;
         const width = ctx.measureText(label2).width + 16;
-        ctx.fillStyle = "rgba(244, 114, 182, 0.16)";
+        ctx.fillStyle = th.r2Bg;
         ctx.beginPath();
         ctx.roundRect(plot.x1 - width, plot.y0, width, 20, 10);
         ctx.fill();
-        ctx.fillStyle = "#f9a8d4";
+        ctx.fillStyle = th.r2Ink;
         ctx.textAlign = "center";
         ctx.fillText(label2, plot.x1 - width / 2, plot.y0 + 10);
         ctx.font = `12px ${FONT}`;
       }
     }
   }
-  ctx.shadowColor = PALETTE[0];
-  ctx.shadowBlur = 10;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(plot.x0 - 6, plot.y0 - 6, plot.x1 - plot.x0 + 12, plot.y1 - plot.y0 + 12);
+  ctx.clip();
+  if (th.glow) {
+    ctx.shadowColor = PALETTE[0];
+    ctx.shadowBlur = 10;
+  }
   points.forEach((p3, i4) => {
     const reveal = Math.max(0, Math.min(1, progress * 1.4 - i4 / points.length * 0.4));
     ctx.fillStyle = "rgba(91, 141, 239, 0.9)";
@@ -28652,9 +28749,10 @@ function drawScatter(ctx, spec, w3, h3, top, progress) {
     ctx.fill();
   });
   ctx.shadowBlur = 0;
+  ctx.restore();
 }
-function xAxisTicks(ctx, plot) {
-  ctx.fillStyle = MUTED;
+function xAxisTicks(ctx, plot, th) {
+  ctx.fillStyle = th.muted;
   ctx.textAlign = "center";
   const step = niceStep(plot.xMax - plot.xMin, 6);
   for (let v3 = Math.ceil(plot.xMin / step) * step; v3 <= plot.xMax + 1e-9; v3 += step) {
@@ -28662,10 +28760,10 @@ function xAxisTicks(ctx, plot) {
     ctx.fillText(formatTick(v3), x4, plot.y1 + 14);
   }
 }
-function drawFunctions(ctx, spec, w3, h3, top, progress) {
+function drawFunctions(ctx, spec, w3, h3, top, progress, th) {
   const expressions = (spec.functions ?? "").split(/\r?\n/).map((l3) => l3.trim().replace(/^y\s*=\s*/i, "")).filter(Boolean);
   if (!expressions.length) {
-    empty(ctx, w3, h3, "Escribe una funci\xF3n por l\xEDnea, p. ej. sin(x)");
+    empty(ctx, w3, h3, tr("Escribe una funci\xF3n por l\xEDnea, p. ej. sin(x)"), th);
     return;
   }
   const xMin = spec.xMin ?? -10;
@@ -28698,11 +28796,11 @@ function drawFunctions(ctx, spec, w3, h3, top, progress) {
     yMax += pad;
   }
   if (yMax === yMin) yMax = yMin + 1;
-  const plot = frame(ctx, w3, h3, top, xMin, xMax, yMin, yMax, expressions.length > 1 ? 1 : 0, true);
-  xAxisTicks(ctx, plot);
+  const plot = frame(ctx, w3, h3, top, xMin, xMax, yMin, yMax, expressions.length > 1 ? 1 : 0, th, spec.showGrid !== false, true);
+  xAxisTicks(ctx, plot, th);
   const xOf = (x4) => plot.x0 + (x4 - xMin) / (xMax - xMin) * (plot.x1 - plot.x0);
   const yOf = (y3) => plot.y1 - (y3 - yMin) / (yMax - yMin) * (plot.y1 - plot.y0);
-  ctx.strokeStyle = "rgba(226, 232, 240, 0.55)";
+  ctx.strokeStyle = th.originAxis;
   ctx.lineWidth = 1.2;
   if (yMin < 0 && yMax > 0) {
     ctx.beginPath();
@@ -28725,8 +28823,10 @@ function drawFunctions(ctx, spec, w3, h3, top, progress) {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2.6;
     ctx.lineJoin = "round";
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 8;
+    if (th.glow) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 8;
+    }
     ctx.beginPath();
     let pen = false;
     pts.forEach((y3, i4) => {
@@ -28744,14 +28844,14 @@ function drawFunctions(ctx, spec, w3, h3, top, progress) {
   });
   ctx.shadowBlur = 0;
   ctx.restore();
-  if (expressions.length > 1) legend(ctx, expressions.map((e) => `y = ${e}`), w3, h3);
+  if (expressions.length > 1) legend(ctx, expressions.map((e) => `y = ${e}`), w3, h3, th);
 }
-function drawPie(ctx, spec, w3, h3, top, progress) {
+function drawPie(ctx, spec, w3, h3, top, progress, th) {
   const data = parseChartData(spec.data);
   const values = data.labels.map((label2, i4) => ({ label: label2, value: Math.max(0, data.series[0]?.values[i4] ?? 0) })).filter((v3) => v3.value > 0);
   const total = values.reduce((n, v3) => n + v3.value, 0);
   if (!total) {
-    empty(ctx, w3, h3, "Escribe filas como \xABTeor\xEDa; 40\xBB");
+    empty(ctx, w3, h3, tr("Escribe filas como \xABTeor\xEDa; 40\xBB"), th);
     return;
   }
   const cx2 = w3 * 0.34;
@@ -28760,7 +28860,7 @@ function drawPie(ctx, spec, w3, h3, top, progress) {
   const inner = r * 0.56;
   const gap = values.length > 1 ? 0.03 : 0;
   let angle = -Math.PI / 2;
-  ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+  ctx.shadowColor = th.pieShadow;
   ctx.shadowBlur = 14;
   ctx.shadowOffsetY = 4;
   values.forEach((v3, i4) => {
@@ -28788,18 +28888,18 @@ function drawPie(ctx, spec, w3, h3, top, progress) {
     const sweep = v3.value / total * Math.PI * 2 * progress;
     if (sweep > 0.3 && progress > 0.6) {
       const mid = angle + sweep / 2, mid_r = (r + inner) / 2;
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = th.pieLabel;
       ctx.font = `700 11.5px ${FONT}`;
       ctx.fillText(`${Math.round(v3.value / total * 100)}%`, cx2 + Math.cos(mid) * mid_r, cy3 + Math.sin(mid) * mid_r);
     }
     angle += sweep;
   });
-  ctx.fillStyle = INK;
+  ctx.fillStyle = th.ink;
   ctx.font = `700 ${Math.max(14, Math.round(inner * 0.5))}px ${FONT}`;
   ctx.fillText(formatTick(total * progress), cx2, cy3 - 6);
-  ctx.fillStyle = MUTED;
+  ctx.fillStyle = th.muted;
   ctx.font = `11px ${FONT}`;
-  ctx.fillText("total", cx2, cy3 + Math.max(10, inner * 0.3));
+  ctx.fillText(tr("total"), cx2, cy3 + Math.max(10, inner * 0.3));
   ctx.font = `12px ${FONT}`;
   ctx.textAlign = "left";
   let y3 = top + 18;
@@ -28809,21 +28909,21 @@ function drawPie(ctx, spec, w3, h3, top, progress) {
     ctx.beginPath();
     ctx.arc(w3 * 0.7 + 5, y3, 5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "#dbe4f5";
+    ctx.fillStyle = th.legend;
     ctx.fillText(v3.label, w3 * 0.7 + 16, y3);
-    ctx.fillStyle = MUTED;
+    ctx.fillStyle = th.muted;
     ctx.fillText(`${formatTick(v3.value)} \xB7 ${Math.round(v3.value / total * 100)}%`, w3 * 0.7 + 16 + ctx.measureText(v3.label).width + 8, y3);
     y3 += 20;
   });
 }
-function empty(ctx, w3, h3, message) {
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+function empty(ctx, w3, h3, message, th) {
+  ctx.strokeStyle = th.emptyBorder;
   ctx.setLineDash([6, 5]);
   ctx.beginPath();
   ctx.roundRect(24, 24, w3 - 48, h3 - 48, 12);
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = MUTED;
+  ctx.fillStyle = th.muted;
   ctx.textAlign = "center";
   ctx.fillText(message, w3 / 2, h3 / 2);
 }
@@ -28848,7 +28948,7 @@ var ChartEditorModal = class extends import_obsidian4.Modal {
       functionSetting.settingEl.style.display = fn ? "" : "none";
     };
     new import_obsidian4.Setting(contentEl).setName(tr("Tipo")).addDropdown((d3) => {
-      for (const [id, label2] of CHART_TYPES) d3.addOption(id, label2);
+      for (const [id, label2] of CHART_TYPES) d3.addOption(id, tr(label2));
       d3.setValue(this.spec.type).onChange((v3) => {
         this.spec.type = v3;
         syncVisibility();
@@ -28883,10 +28983,14 @@ var ChartEditorModal = class extends import_obsidian4.Modal {
       });
       t3.inputEl.setCssStyles({ width: "80px" });
     });
-    numberField(numberField(new import_obsidian4.Setting(contentEl).setName(tr("Rango x (funciones y dispersi\xF3n)")), "xMin", "m\xEDn"), "xMax", "m\xE1x");
-    numberField(numberField(new import_obsidian4.Setting(contentEl).setName(tr("Rango y (vac\xEDo = autom\xE1tico)")), "yMin", "m\xEDn"), "yMax", "m\xE1x");
+    numberField(numberField(new import_obsidian4.Setting(contentEl).setName(tr("Rango x (funciones y dispersi\xF3n)")), "xMin", tr("m\xEDn")), "xMax", tr("m\xE1x"));
+    numberField(numberField(new import_obsidian4.Setting(contentEl).setName(tr("Rango y (vac\xEDo = autom\xE1tico)")), "yMin", tr("m\xEDn")), "yMax", tr("m\xE1x"));
     new import_obsidian4.Setting(contentEl).setName(tr("Leyenda")).addToggle((t3) => t3.setValue(this.spec.showLegend !== false).onChange((v3) => {
       this.spec.showLegend = v3;
+      redraw();
+    }));
+    new import_obsidian4.Setting(contentEl).setName(tr("Cuadr\xEDcula")).addToggle((t3) => t3.setValue(this.spec.showGrid !== false).onChange((v3) => {
+      this.spec.showGrid = v3;
       redraw();
     }));
     new import_obsidian4.Setting(contentEl).addButton((b3) => b3.setButtonText(tr("Guardar en la pizarra")).setCta().onClick(() => {
@@ -28909,12 +29013,14 @@ function mountChartFrame(host, layer, embed) {
   frame2.style.width = `${embed.w}px`;
   frame2.style.height = `${embed.h}px`;
   frame2.style.transform = embed.rotation ? `rotate(${embed.rotation}deg)` : "";
+  const fallbackTitle = CHART_TYPES.find(([id]) => id === spec.type)?.[1];
   const header = frame2.createDiv({ cls: "notelens-embed-header" });
   (0, import_obsidian4.setIcon)(header.createSpan({ cls: "notelens-embed-icon" }), spec.type === "function" ? "function-square" : spec.type === "pie" ? "pie-chart" : spec.type === "line" || spec.type === "area" ? "line-chart" : "bar-chart-3");
-  header.createSpan({ cls: "notelens-embed-title", text: spec.title || CHART_TYPES.find(([id]) => id === spec.type)?.[1] || tr("Gr\xE1fico") });
+  header.createSpan({ cls: "notelens-embed-title", text: spec.title || (fallbackTitle ? tr(fallbackTitle) : tr("Gr\xE1fico")) });
   const edit = header.createEl("button", { cls: "notelens-embed-open" });
   (0, import_obsidian4.setIcon)(edit, "pencil");
   edit.title = tr("Editar datos del gr\xE1fico");
+  edit.addEventListener("pointerdown", (e) => e.stopPropagation());
   edit.onclick = (e) => {
     e.stopPropagation();
     host.editChart(embed);
@@ -28924,23 +29030,20 @@ function mountChartFrame(host, layer, embed) {
   remove.title = tr("Eliminar gr\xE1fico");
   remove.setAttr("aria-label", tr("Eliminar gr\xE1fico"));
   remove.addEventListener("pointerdown", (e) => e.stopPropagation());
-  remove.onclick = (e) => {
-    e.stopPropagation();
-    frame2.remove();
-    host.onEmbedDeleted(embed);
-  };
   const body = frame2.createDiv({ cls: "notelens-embed-body notelens-chart-body" });
   const canvas = body.createEl("canvas", { cls: "notelens-chart-canvas" });
   const size = () => ({ w: Math.max(120, frame2.clientWidth || embed.w), h: Math.max(80, (frame2.clientHeight || embed.h) - 32) });
+  const isLight = () => frame2.closest(".onenote-workspace")?.getAttribute("data-bg-tone") === "light";
+  const paint2 = (t3 = 1) => drawChart(canvas, spec, size().w, size().h, t3, { showTitle: false, light: isLight() });
   let growing = false;
   const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  if (still) drawChart(canvas, spec, size().w, size().h);
+  if (still) paint2(1);
   else {
     growing = true;
     const start = performance.now();
     const step = (now) => {
       const t3 = Math.min(1, (now - start) / 700);
-      drawChart(canvas, spec, size().w, size().h, t3);
+      paint2(t3);
       if (t3 < 1 && frame2.isConnected) window.requestAnimationFrame(step);
       else growing = false;
     };
@@ -28951,9 +29054,24 @@ function mountChartFrame(host, layer, embed) {
       observer.disconnect();
       return;
     }
-    if (!growing) drawChart(canvas, spec, size().w, size().h);
+    if (!growing) paint2(1);
   });
   observer.observe(frame2);
+  const onThemeChange = () => {
+    if (frame2.isConnected && !growing) paint2(1);
+  };
+  frame2.addEventListener("notelens-theme-change", onThemeChange);
+  const cleanup = () => {
+    observer.disconnect();
+    frame2.removeEventListener("notelens-theme-change", onThemeChange);
+  };
+  host.registerCleanup?.(cleanup);
+  remove.onclick = (e) => {
+    e.stopPropagation();
+    cleanup();
+    frame2.remove();
+    host.onEmbedDeleted(embed);
+  };
   frame2.addEventListener("pointerdown", (e) => host.startEmbedDrag(e, frame2, embed));
   frame2.addEventListener("dblclick", (e) => {
     e.stopPropagation();
@@ -31146,19 +31264,70 @@ function textNodesOf(root) {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) if ((n.textContent ?? "").length) out.push(n);
   return out;
 }
+function pruneEmptyInline(container) {
+  for (const el of Array.from(container.querySelectorAll("b, i, u, span[data-pt], span[data-color], span[data-font], span[data-hl]"))) {
+    if ((el.textContent ?? "").length === 0 && !el.querySelector("br, img")) el.remove();
+  }
+}
+function selectBounds(doc, first, last) {
+  const selection = doc.defaultView?.getSelection();
+  if (!first || !last || !selection) return;
+  const kept = doc.createRange();
+  let startNode = first;
+  while (startNode.firstChild) startNode = startNode.firstChild;
+  let endNode = last;
+  while (endNode.lastChild) endNode = endNode.lastChild;
+  if (startNode.nodeType === Node.TEXT_NODE) kept.setStart(startNode, 0);
+  else kept.setStartBefore(startNode);
+  if (endNode.nodeType === Node.TEXT_NODE) kept.setEnd(endNode, (endNode.textContent ?? "").length);
+  else kept.setEndAfter(endNode);
+  selection.removeAllRanges();
+  selection.addRange(kept);
+}
 function formatSelection(session, root, op, stored) {
   const range = rangeFor(root, stored);
   if (!range) return;
   session.checkpoint();
   const doc = root.ownerDocument;
   let on = false;
+  let flagHost = null;
   if (op.kind === "flag") {
     for (let n = range.startContainer; n && n !== root; n = n.parentNode) {
       if (n.instanceOf(HTMLElement) && n.tagName.toLowerCase() === op.tag) {
         on = true;
-        break;
+        flagHost = n;
       }
     }
+  }
+  if (op.kind === "flag" && flagHost && flagHost.contains(range.endContainer)) {
+    const afterRange = doc.createRange();
+    afterRange.setStart(range.endContainer, range.endOffset);
+    afterRange.setEnd(flagHost, flagHost.childNodes.length);
+    const afterFrag = afterRange.extractContents();
+    const beforeRange = doc.createRange();
+    beforeRange.setStart(flagHost, 0);
+    beforeRange.setEnd(range.startContainer, range.startOffset);
+    const beforeFrag = beforeRange.extractContents();
+    pruneEmptyInline(beforeFrag);
+    pruneEmptyInline(flagHost);
+    pruneEmptyInline(afterFrag);
+    for (const el of Array.from(flagHost.querySelectorAll(op.tag))) unwrap(el);
+    const midNodes = Array.from(flagHost.childNodes);
+    if ((beforeFrag.textContent ?? "").length > 0) {
+      const wrapBefore = createEl(op.tag);
+      wrapBefore.appendChild(beforeFrag);
+      flagHost.before(wrapBefore);
+    }
+    for (const node of midNodes) flagHost.before(node);
+    if ((afterFrag.textContent ?? "").length > 0) {
+      const wrapAfter = createEl(op.tag);
+      wrapAfter.appendChild(afterFrag);
+      flagHost.before(wrapAfter);
+    }
+    flagHost.remove();
+    selectBounds(doc, midNodes[0] ?? null, midNodes[midNodes.length - 1] ?? null);
+    root.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
   }
   const fragment = range.extractContents();
   if (op.kind === "flag") {
@@ -31193,21 +31362,20 @@ function formatSelection(session, root, op, stored) {
   }
   const first = fragment.firstChild, last = fragment.lastChild;
   range.insertNode(fragment);
-  const selection = doc.defaultView?.getSelection();
-  if (first && last && selection) {
-    const kept = doc.createRange();
-    kept.setStartBefore(first);
-    kept.setEndAfter(last);
-    selection.removeAllRanges();
-    selection.addRange(kept);
-  }
+  pruneEmptyInline(root);
+  selectBounds(doc, first, last);
   root.dispatchEvent(new Event("input", { bubbles: true }));
 }
 function formatState(session, root, stored) {
   const selection = root.ownerDocument.defaultView?.getSelection();
-  let anchor = selection?.rangeCount && root.contains(selection.anchorNode) ? selection.anchorNode : stored?.startContainer ?? root.firstChild ?? root;
+  const activeRange = selection?.rangeCount && root.contains(selection.anchorNode) ? selection.getRangeAt(0) : stored;
+  let anchor = activeRange?.startContainer ?? root.firstChild ?? root;
   if (anchor && !root.contains(anchor)) anchor = root;
-  const state = { b: false, i: false, u: false, pt: 0, color: "", align: "left" };
+  if (anchor && anchor.nodeType === Node.ELEMENT_NODE && activeRange && anchor === activeRange.startContainer) {
+    anchor = anchor.childNodes[activeRange.startOffset] ?? anchor.childNodes[Math.max(0, activeRange.startOffset - 1)] ?? anchor;
+  }
+  while (anchor && anchor.nodeType === Node.ELEMENT_NODE && anchor.firstChild) anchor = anchor.firstChild;
+  const state = { b: false, i: false, u: false, pt: 0, color: "", font: "", align: "left" };
   for (let n = anchor; n; n = n.parentNode) {
     if (n.instanceOf(HTMLElement)) {
       const tag = n.tagName.toLowerCase();
@@ -31215,13 +31383,19 @@ function formatState(session, root, stored) {
       if (tag === "i") state.i = true;
       if (tag === "u") state.u = true;
       if (!state.color && n.dataset.color) state.color = n.dataset.color;
+      if (!state.font && n.dataset.font) state.font = n.dataset.font;
     }
     if (n === root) break;
   }
   const element = anchor?.instanceOf(HTMLElement) ? anchor : anchor?.parentElement ?? root;
-  const px2 = parseFloat(root.ownerDocument.defaultView?.getComputedStyle(element).fontSize ?? "0");
+  const computed = root.ownerDocument.defaultView?.getComputedStyle(element);
+  const px2 = parseFloat(computed?.fontSize ?? "0");
   state.pt = session.kind === "docx" ? Math.round(px2 * 0.75 * 2 * (1 / zoomOf(root))) / 2 : Math.round(px2 / Math.max(1, root.closest(".notelens-slide")?.clientWidth ?? 1) * session.slideW / 12700 * 2) / 2;
-  if (!state.color) state.color = hexOf(root.ownerDocument.defaultView?.getComputedStyle(element).color) ?? "";
+  if (!state.color) state.color = hexOf(computed?.color) ?? "";
+  if (!state.font && computed?.fontFamily) {
+    const first = computed.fontFamily.split(",")[0]?.trim().replace(/^["']|["']$/g, "") ?? "";
+    if (first && !/^(system-ui|sans-serif|serif|monospace|-apple-system)$/i.test(first)) state.font = first;
+  }
   for (const a3 of ["center", "right", "justify"]) if (root.classList.contains(`is-${a3}`)) state.align = a3;
   return state;
 }
@@ -31318,6 +31492,24 @@ function setAlignment(session, el, align) {
   applyAlignClass(el, align);
   session.touch(binding.part);
 }
+var FRIENDLY_STYLES = {
+  "normal": "Normal",
+  "heading 1": "T\xEDtulo 1",
+  "heading 2": "T\xEDtulo 2",
+  "heading 3": "T\xEDtulo 3",
+  "heading 4": "T\xEDtulo 4",
+  "title": "T\xEDtulo",
+  "subtitle": "Subt\xEDtulo",
+  "quote": "Cita",
+  "list paragraph": "Lista",
+  "listparagraph": "Lista"
+};
+function friendlyStyleName(raw) {
+  const mapped = FRIENDLY_STYLES[raw.trim().toLowerCase()];
+  if (mapped) return tr(mapped);
+  if (raw.length > 1 && raw === raw.toLowerCase()) return raw.charAt(0).toUpperCase() + raw.slice(1);
+  return raw;
+}
 function paragraphStyles(session) {
   const out = [];
   for (const style of deep(session.xml("word/styles.xml"), W_NS2, "style")) {
@@ -31326,7 +31518,7 @@ function paragraphStyles(session) {
     const name = wVal(kid(style, W_NS2, "name")) ?? id;
     if (!id || !name) continue;
     if (!kid(style, W_NS2, "qFormat") && !style.hasAttribute("w:default") && wAttr(style, "default") !== "1") continue;
-    out.push({ id, name });
+    out.push({ id, name: friendlyStyleName(name) });
   }
   return out;
 }
@@ -33885,7 +34077,12 @@ async function mountOfficeEditor(root, host, file) {
   };
   const format = (op) => {
     const el = target();
-    if (el) formatSelection(doc, el, op, lastRange);
+    if (!el) return;
+    formatSelection(doc, el, op, lastRange);
+    const selection = doc0.defaultView?.getSelection();
+    if (selection?.rangeCount && page.contains(selection.anchorNode)) {
+      lastRange = selection.getRangeAt(0).cloneRange();
+    }
   };
   const group = () => ribbon.createDiv({ cls: "notelens-office-group" });
   const tool = (into, icon, label2, run2) => {
@@ -34006,24 +34203,37 @@ async function mountOfficeEditor(root, host, file) {
   fontSelect.addEventListener("pointerdown", (e) => e.stopPropagation());
   fontSelect.onchange = () => {
     if (fontSelect.value) format({ kind: "font", name: fontSelect.value });
-    fontSelect.value = "";
+    refresh();
   };
   const bump = (direction) => {
     const el = target();
-    if (el) format({ kind: "size", pt: stepSize(formatState(doc, el, lastRange).pt || 12, direction) });
+    if (el) {
+      format({ kind: "size", pt: stepSize(formatState(doc, el, lastRange).pt || 12, direction) });
+      refresh();
+    }
   };
-  tool(fontGroup, "minus", tr("Reducir tama\xF1o de letra"), () => bump(-1));
-  const sizeOut = fontGroup.createSpan({ cls: "notelens-office-size", text: "\u2013" });
-  tool(fontGroup, "plus", tr("Aumentar tama\xF1o de letra"), () => bump(1));
+  const stepper = fontGroup.createDiv({ cls: "notelens-office-stepper" });
+  tool(stepper, "minus", tr("Reducir tama\xF1o de letra"), () => bump(-1));
+  const sizeOut = stepper.createSpan({ cls: "notelens-office-size is-empty", text: "pt" });
+  tool(stepper, "plus", tr("Aumentar tama\xF1o de letra"), () => bump(1));
   const marks = group();
   const flagButtons = /* @__PURE__ */ new Map();
   for (const [icon, tag, label2] of [["bold", "b", tr("Negrita")], ["italic", "i", tr("Cursiva")], ["underline", "u", tr("Subrayado")]]) {
-    flagButtons.set(tag, tool(marks, icon, label2, () => format({ kind: "flag", tag })));
+    flagButtons.set(tag, tool(marks, icon, label2, () => {
+      format({ kind: "flag", tag });
+      refresh();
+    }));
   }
   const textColor = colorTool(marks, "palette", tr("Color del texto"), SWATCHES, (hex) => {
-    if (hex) format({ kind: "color", hex });
+    if (hex) {
+      format({ kind: "color", hex });
+      refresh();
+    }
   });
-  colorTool(marks, "highlighter", tr("Resaltar texto"), HIGHLIGHTS2, (hex) => format({ kind: "highlight", hex }), true);
+  colorTool(marks, "highlighter", tr("Resaltar texto"), HIGHLIGHTS2, (hex) => {
+    format({ kind: "highlight", hex });
+    refresh();
+  }, true);
   const aligns = group();
   const alignButtons = /* @__PURE__ */ new Map();
   for (const [icon, align, label2] of [["align-left", "left", tr("Alinear a la izquierda")], ["align-center", "center", tr("Centrar")], ["align-right", "right", tr("Alinear a la derecha")], ["align-justify", "justify", tr("Justificar")]]) {
@@ -34050,9 +34260,29 @@ async function mountOfficeEditor(root, host, file) {
     const state = formatState(doc, el, lastRange);
     for (const [tag, btn] of flagButtons) btn.toggleClass("is-on", state[tag]);
     for (const [align, btn] of alignButtons) btn.toggleClass("is-on", state.align === align);
-    sizeOut.setText(state.pt ? String(state.pt) : "\u2013");
+    sizeOut.setText(state.pt > 0 ? String(state.pt) : "pt");
+    sizeOut.toggleClass("is-empty", !(state.pt > 0));
     textColor.bar.style.background = state.color ? `#${state.color}` : "transparent";
-    if (styleSelect) styleSelect.value = currentStyle(doc, el);
+    const matchedFont = FONTS.find((f3) => f3.toLowerCase() === state.font.toLowerCase()) ?? "";
+    fontSelect.value = matchedFont;
+    if (styleSelect) {
+      const id = currentStyle(doc, el);
+      const existing = Array.from(styleSelect.options).find((opt) => !opt.dataset.dynamic && (opt.value === id || opt.value.toLowerCase() === id.toLowerCase()));
+      const dyn = styleSelect.querySelector("option[data-dynamic='1']");
+      if (existing) {
+        dyn?.remove();
+        styleSelect.value = existing.value;
+      } else if (id) {
+        const opt = dyn ?? styleSelect.createEl("option");
+        opt.dataset.dynamic = "1";
+        opt.value = id;
+        opt.setText(friendlyStyleName(id));
+        styleSelect.value = id;
+      } else if (styleSelect.options.length) {
+        dyn?.remove();
+        styleSelect.selectedIndex = 0;
+      }
+    }
   });
   page.addEventListener("focusin", (e) => {
     lastEl = editable(e.target) ?? lastEl;
@@ -34062,19 +34292,23 @@ async function mountOfficeEditor(root, host, file) {
   const prepare = async (blob) => {
     try {
       const bitmap = await createImageBitmap(blob);
-      const keep = /^image\/(png|jpe?g|gif|bmp)$/.test(blob.type);
-      let out = blob;
-      if (!keep) {
-        const canvas = createEl("canvas");
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-        const converted = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-        if (!converted) return null;
-        out = converted;
+      try {
+        const keep = /^image\/(png|jpe?g|gif|bmp)$/.test(blob.type);
+        let out = blob;
+        if (!keep) {
+          const canvas = createEl("canvas");
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+          const converted = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+          if (!converted) return null;
+          out = converted;
+        }
+        const ext = out.type === "image/jpeg" ? "jpg" : out.type.split("/")[1] ?? "png";
+        return { data: new Uint8Array(await out.arrayBuffer()), ext, w: bitmap.width, h: bitmap.height };
+      } finally {
+        bitmap.close();
       }
-      const ext = out.type === "image/jpeg" ? "jpg" : out.type.split("/")[1] ?? "png";
-      return { data: new Uint8Array(await out.arrayBuffer()), ext, w: bitmap.width, h: bitmap.height };
     } catch {
       return null;
     }
@@ -34136,15 +34370,28 @@ async function mountOfficeEditor(root, host, file) {
   };
   const cleanups = [];
   let resizer = null;
+  const syncRibbonFade = () => {
+    const canScroll = ribbon.scrollWidth > ribbon.clientWidth + 4;
+    ribbon.toggleClass("has-fade-left", canScroll && ribbon.scrollLeft > 4);
+    ribbon.toggleClass("has-fade-right", canScroll && ribbon.scrollLeft + ribbon.clientWidth < ribbon.scrollWidth - 4);
+  };
+  ribbon.addEventListener("scroll", syncRibbonFade, { passive: true });
+  const ribbonObserver = new ResizeObserver(syncRibbonFade);
+  ribbonObserver.observe(ribbon);
+  cleanups.push(() => {
+    ribbon.removeEventListener("scroll", syncRibbonFade);
+    ribbonObserver.disconnect();
+  });
   root.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
     const key2 = e.key.toLowerCase();
-    if (key2 === "z" && !e.shiftKey) {
+    const inFind = findBar.contains(e.target);
+    if (!inFind && key2 === "z" && !e.shiftKey) {
       e.preventDefault();
       e.stopPropagation();
       undo();
-    } else if (key2 === "y" || key2 === "z" && e.shiftKey) {
+    } else if (!inFind && (key2 === "y" || key2 === "z" && e.shiftKey)) {
       e.preventDefault();
       e.stopPropagation();
       redo();
@@ -34156,6 +34403,11 @@ async function mountOfficeEditor(root, host, file) {
       e.preventDefault();
       e.stopPropagation();
       openFind();
+    } else if (!e.altKey && !e.shiftKey && (key2 === "b" || key2 === "i" || key2 === "u") && editable(e.target)) {
+      e.preventDefault();
+      e.stopPropagation();
+      format({ kind: "flag", tag: key2 });
+      refresh();
     }
   }, true);
   let openFind = () => {
@@ -34308,6 +34560,7 @@ async function mountOfficeEditor(root, host, file) {
     refreshOutline();
     refreshStats();
     refreshHistory();
+    syncRibbonFade();
     return finish();
   }
   const slideGroup = group();
@@ -34360,6 +34613,12 @@ async function mountOfficeEditor(root, host, file) {
     }
   });
   let armed = null;
+  cleanups.push(() => {
+    if (armed !== null) {
+      window.clearTimeout(armed);
+      armed = null;
+    }
+  });
   const del = tool(slideGroup, "trash-2", tr("Eliminar diapositiva"), () => {
     if (armed === null) {
       del.addClass("is-armed");
@@ -34434,6 +34693,10 @@ async function mountOfficeEditor(root, host, file) {
   tool(group(), "play", tr("Presentar"), () => startPresenting());
   let thumbs = [];
   let lazy = null;
+  cleanups.push(() => {
+    lazy?.disconnect();
+    lazy = null;
+  });
   current = clamp(host.initialSlide ?? 0, 0, doc.slides.length - 1);
   const paintThumb = (index) => {
     const holder = thumbs[index]?.querySelector(".notelens-thumb-slide");
@@ -34855,6 +35118,7 @@ async function mountOfficeEditor(root, host, file) {
   rebuildDeck();
   showSlide(current);
   refreshHistory();
+  syncRibbonFade();
   return finish();
   function finish() {
     const dispose = () => {
@@ -35107,6 +35371,7 @@ function renderEmbedFrame(host, layer, embed) {
     const openBtn = header.createEl("button", { cls: "notelens-embed-open" });
     (0, import_obsidian7.setIcon)(openBtn, "external-link");
     openBtn.title = tr("Abrir archivo original");
+    openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
     openBtn.onclick = (e) => {
       e.stopPropagation();
       host.openVaultFile(embed.src);
@@ -35127,11 +35392,13 @@ function renderEmbedFrame(host, layer, embed) {
     const captionsBtn = header.createEl("button", { cls: "notelens-embed-open" });
     (0, import_obsidian7.setIcon)(captionsBtn, "captions");
     captionsBtn.title = embed.captionSrc ? tr("Cambiar subt\xEDtulos WebVTT") : tr("A\xF1adir subt\xEDtulos WebVTT");
+    captionsBtn.addEventListener("pointerdown", (event) => event.stopPropagation());
     captionsBtn.onclick = (event) => {
       event.stopPropagation();
       void pickCaptionTrack(host, embed, body, captionsBtn);
     };
   }
+  const frameCleanups = [];
   const closeBtn = header.createEl("button", { cls: "notelens-embed-close notelens-object-close" });
   (0, import_obsidian7.setIcon)(closeBtn, "x");
   closeBtn.title = tr("Cerrar y quitar de la pizarra");
@@ -35139,12 +35406,13 @@ function renderEmbedFrame(host, layer, embed) {
   closeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   closeBtn.onclick = (e) => {
     e.stopPropagation();
+    for (const fn of frameCleanups) fn();
     frame2.remove();
     host.onEmbedDeleted(embed);
   };
   const body = frame2.createDiv({ cls: "notelens-embed-body" });
   if (embed.kind === "pdf") {
-    void mountPdfViewer(host, header, body, embed);
+    void mountPdfViewer(host, header, body, embed, (fn) => frameCleanups.push(fn));
   } else if (embed.kind === "youtube" || embed.kind === "web-video") {
     const remote = toRemoteVideoEmbed(embed.originalUrl ?? embed.src) ?? toRemoteVideoEmbed(embed.src);
     body.addClass("notelens-remote-video");
@@ -35201,7 +35469,7 @@ function attachCaptionToVideo(host, embed, video) {
   video.querySelector("track")?.remove();
   const track = video.createEl("track");
   track.kind = "subtitles";
-  track.label = "Subt\xEDtulos";
+  track.label = tr("Subt\xEDtulos");
   track.srclang = "es";
   track.src = host.app.vault.getResourcePath(caption);
   track.default = true;
@@ -35256,7 +35524,7 @@ function embedTitle(embed) {
       loom: "Loom",
       facebook: "Facebook"
     };
-    return names[embed.provider ?? ""] ?? "V\xEDdeo web";
+    return names[embed.provider ?? ""] ?? tr("V\xEDdeo web");
   }
   const name = embed.src.split("/").pop() || embed.src;
   return name;
@@ -35276,10 +35544,11 @@ function mountLinkCard(host, layer, embed) {
   const name = file instanceof import_obsidian7.TFile ? file.basename : embed.src.split("/").pop()?.replace(/\.[^.]+$/, "") ?? embed.src;
   details.createDiv({ cls: "notelens-attachment-title", text: name });
   const folder = embed.src.includes("/") ? embed.src.slice(0, embed.src.lastIndexOf("/")) : "";
-  details.createDiv({ cls: "notelens-attachment-meta", text: (embed.kind === "board" ? "Pizarra" : "Nota") + (folder ? tr(" \xB7 {p0}", { p0: folder }) : "") });
+  details.createDiv({ cls: "notelens-attachment-meta", text: (embed.kind === "board" ? tr("Pizarra") : tr("Nota")) + (folder ? tr(" \xB7 {p0}", { p0: folder }) : "") });
   const open2 = head.createEl("button", { cls: "notelens-attachment-open" });
   (0, import_obsidian7.setIcon)(open2, "external-link");
   open2.title = embed.kind === "board" ? tr("Abrir la pizarra (Ctrl: en pesta\xF1a nueva)") : tr("Abrir la nota (Ctrl: en pesta\xF1a nueva)");
+  open2.addEventListener("pointerdown", (e) => e.stopPropagation());
   open2.onclick = (e) => {
     e.stopPropagation();
     host.openLink(embed.src, e.ctrlKey || e.metaKey);
@@ -35323,7 +35592,7 @@ function mountAttachmentCard(host, layer, embed) {
   (0, import_obsidian7.setIcon)(icon, KIND_ICONS[embed.kind] ?? "paperclip");
   const details = card.createDiv({ cls: "notelens-attachment-details" });
   details.createDiv({ cls: "notelens-attachment-title", text: embedTitle(embed) });
-  const extension = embed.src.split(".").pop()?.toUpperCase() || "ARCHIVO";
+  const extension = embed.src.split(".").pop()?.toUpperCase() || tr("ARCHIVO");
   details.createDiv({ cls: "notelens-attachment-meta", text: extension });
   if (embed.kind === "epub") {
     const read = card.createEl("button", { cls: "notelens-attachment-open notelens-attachment-read" });
@@ -35341,6 +35610,7 @@ function mountAttachmentCard(host, layer, embed) {
   const open2 = card.createEl("button", { cls: "notelens-attachment-open" });
   (0, import_obsidian7.setIcon)(open2, "external-link");
   open2.title = embed.kind === "epub" ? tr("Abrir EPUB") : tr("Abrir archivo");
+  open2.addEventListener("pointerdown", (e) => e.stopPropagation());
   open2.onclick = (e) => {
     e.stopPropagation();
     host.openVaultFile(embed.src);
@@ -35361,21 +35631,34 @@ function mountAttachmentCard(host, layer, embed) {
     host.selectEmbed(embed);
   });
 }
-async function mountPdfViewer(host, header, body, embed) {
+async function mountPdfViewer(host, header, body, embed, onCleanup) {
   const loaded = await loadPdf(host, embed.src);
   if (!loaded) {
     body.createDiv({ cls: "notelens-embed-missing", text: tr("No se pudo cargar: {p0}", { p0: embed.src }) });
     return;
   }
+  if (!body.isConnected) {
+    void loaded.destroy();
+    return;
+  }
   const pdf = loaded;
+  const cleanup = () => {
+    void pdf.destroy();
+  };
+  onCleanup?.(cleanup);
+  host.registerCleanup?.(cleanup);
   const nav = header.createDiv({ cls: "notelens-pdf-nav" });
   const closeControl = header.querySelector(".notelens-embed-close");
   if (closeControl) header.insertBefore(nav, closeControl);
   const prevBtn = nav.createEl("button", { cls: "notelens-pdf-nav-btn" });
   (0, import_obsidian7.setIcon)(prevBtn, "chevron-left");
+  prevBtn.title = tr("P\xE1gina anterior");
+  prevBtn.setAttr("aria-label", prevBtn.title);
   const pageLabel = nav.createSpan({ cls: "notelens-pdf-page" });
   const nextBtn = nav.createEl("button", { cls: "notelens-pdf-nav-btn" });
   (0, import_obsidian7.setIcon)(nextBtn, "chevron-right");
+  nextBtn.title = tr("P\xE1gina siguiente");
+  nextBtn.setAttr("aria-label", nextBtn.title);
   for (const btn of [prevBtn, nextBtn]) {
     btn.addEventListener("pointerdown", (e) => e.stopPropagation());
   }
@@ -35385,6 +35668,8 @@ async function mountPdfViewer(host, header, body, embed) {
   let renderToken = 0;
   async function showPage(n) {
     current = clamp(n, 1, pdf.numPages);
+    prevBtn.disabled = current <= 1;
+    nextBtn.disabled = current >= pdf.numPages;
     const token = ++renderToken;
     try {
       const page = await pdf.getPage(current);
@@ -35415,6 +35700,18 @@ async function mountPdfPages(host, layer, embed) {
   stack.style.top = `${embed.y}px`;
   if (embed.rotation) stack.style.transform = `rotate(${embed.rotation}deg)`;
   stack.style.width = `${embed.w}px`;
+  let disposed = false;
+  let observer = null;
+  let pdfDoc = null;
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    observer?.disconnect();
+    observer = null;
+    void pdfDoc?.destroy();
+    pdfDoc = null;
+  };
+  host.registerCleanup?.(cleanup);
   const controls = stack.createDiv({ cls: "notelens-stack-controls" });
   const delBtn = controls.createEl("button", { cls: "notelens-embed-close notelens-object-close" });
   (0, import_obsidian7.setIcon)(delBtn, "x");
@@ -35423,6 +35720,7 @@ async function mountPdfPages(host, layer, embed) {
   delBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   delBtn.onclick = (e) => {
     e.stopPropagation();
+    cleanup();
     stack.remove();
     host.onEmbedDeleted(embed);
   };
@@ -35434,6 +35732,7 @@ async function mountPdfPages(host, layer, embed) {
     e.stopPropagation();
     const menu = new import_obsidian7.Menu();
     menu.addItem((item) => item.setTitle(tr("Eliminar documento")).setIcon("trash-2").onClick(() => {
+      cleanup();
       stack.remove();
       host.onEmbedDeleted(embed);
     }));
@@ -35444,16 +35743,23 @@ async function mountPdfPages(host, layer, embed) {
     stack.createDiv({ cls: "notelens-embed-missing", text: tr("No se pudo cargar: {p0}", { p0: embed.src }) });
     return;
   }
+  if (disposed || !stack.isConnected) {
+    void loaded.destroy();
+    return;
+  }
   const pdf = loaded;
+  pdfDoc = pdf;
   const rendered = /* @__PURE__ */ new Set();
   const firstPage = await pdf.getPage(1);
+  if (disposed || !stack.isConnected) return;
   const firstBase = firstPage.getViewport({ scale: 1 });
   const estimatedRatio = firstBase.height / firstBase.width;
   async function renderPage(pageNum, canvas) {
-    if (rendered.has(pageNum)) return;
+    if (disposed || rendered.has(pageNum)) return;
     rendered.add(pageNum);
     try {
       const page = await pdf.getPage(pageNum);
+      if (disposed) return;
       const { viewport, cssHeight } = pdfViewport(page, embed.w);
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
@@ -35464,10 +35770,10 @@ async function mountPdfPages(host, layer, embed) {
       const ctx = canvas.getContext("2d");
       if (ctx) await page.render({ canvasContext: ctx, viewport }).promise;
     } catch (e) {
-      console.error(`NoteLens: PDF page ${pageNum} render failed`, e);
+      if (!disposed) console.error(`NoteLens: PDF page ${pageNum} render failed`, e);
     }
   }
-  const observer = new IntersectionObserver((entries) => {
+  observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
       const holder = entry.target;
@@ -35841,7 +36147,7 @@ var NoteOrBoardPickModal = class extends import_obsidian7.FuzzySuggestModal {
     return this.app.vault.getFiles().filter((file) => ["md", "notelens", "onenote"].includes(file.extension.toLowerCase()) && file.path !== this.currentPath).sort((a3, b3) => b3.stat.mtime - a3.stat.mtime);
   }
   getItemText(item) {
-    return (item.extension.toLowerCase() === "md" ? "Nota: " : "Pizarra: ") + item.path;
+    return (item.extension.toLowerCase() === "md" ? tr("Nota: ") : tr("Pizarra: ")) + item.path;
   }
   onChooseItem(item) {
     this.onPick(item);
@@ -35876,8 +36182,8 @@ var PdfModeModal = class extends import_obsidian7.Modal {
       const btn = contentEl.createDiv({ cls: "notelens-mode-choice" });
       const head = btn.createDiv({ cls: "notelens-mode-title" });
       (0, import_obsidian7.setIcon)(head.createSpan({ cls: "notelens-mode-icon" }), icon);
-      head.createSpan({ text: tr(" {p0}", { p0: title }) });
-      btn.createDiv({ cls: "notelens-mode-desc", text: desc });
+      head.createSpan({ text: " " + tr(title) });
+      btn.createDiv({ cls: "notelens-mode-desc", text: tr(desc) });
       btn.onclick = () => {
         this.close();
         this.onPick(mode2);
@@ -35910,8 +36216,8 @@ var EpubModeModal = class extends import_obsidian7.Modal {
       const btn = contentEl.createDiv({ cls: "notelens-mode-choice" });
       const head = btn.createDiv({ cls: "notelens-mode-title" });
       (0, import_obsidian7.setIcon)(head.createSpan({ cls: "notelens-mode-icon" }), icon);
-      head.createSpan({ text: tr(" {p0}", { p0: title }) });
-      btn.createDiv({ cls: "notelens-mode-desc", text: desc });
+      head.createSpan({ text: " " + tr(title) });
+      btn.createDiv({ cls: "notelens-mode-desc", text: tr(desc) });
       btn.onclick = () => {
         this.close();
         this.onPick(mode2);
@@ -64175,7 +64481,8 @@ var PALETTE_COLORS = [
   "#fb7185",
   "#c084fc",
   "#a78bfa",
-  "#94a3b8"
+  "#94a3b8",
+  "#0f172a"
 ];
 function setEraserIcon(el, size = 20) {
   el.empty();
@@ -64228,7 +64535,7 @@ var ERASER_SIZES = [
   { label: "XL", value: 36 }
 ];
 var TEXT_SIZES = [12, 16, 20, 28, 36, 48];
-var TEXT_COLORS = ["#f8fafc", "#111827", "#38bdf8", "#ef4444", "#22c55e", "#a855f7", "#eab308"];
+var TEXT_COLORS = ["#f8fafc", "#111827", "#38bdf8", "#ef4444", "#22c55e", "#a855f7", "#eab308", "#fb923c"];
 var BG_OPTIONS = [
   { id: "blank", label: "Liso", icon: "square" },
   { id: "dots", label: "Puntos", icon: "grip" },
@@ -64366,7 +64673,7 @@ function createToolbar(host, container) {
   }
   for (const t3 of tools) {
     const btn = bar.createEl("button", {
-      cls: `onenote-dock-btn ${host.currentTool === t3.id ? "active" : ""}`
+      cls: `onenote-dock-btn ${TOOLS_WITH_PANEL.includes(t3.id) ? "has-options" : ""} ${host.currentTool === t3.id ? "active" : ""}`
     });
     btn.setAttr("data-tool", t3.id);
     if (t3.id === "eraser") setEraserIcon(btn, 21);
@@ -64422,7 +64729,9 @@ function createToolbar(host, container) {
   const colorDot = bar.createDiv({ cls: "onenote-color-dot onenote-current-color" });
   colorDot.title = tr("Color y opciones del l\xE1piz");
   const syncDot = () => {
-    colorDot.style.backgroundColor = host.currentTool === "highlighter" ? host.highlighterColorHex : host.currentTool === "text" ? host.textColor : host.penColorHex;
+    const activeHex = host.currentTool === "highlighter" ? host.highlighterColorHex : host.currentTool === "text" ? host.textColor : host.penColorHex;
+    colorDot.style.backgroundColor = activeHex;
+    bar.style.setProperty("--active-ink", activeHex);
   };
   syncDot();
   colorDot.onclick = () => {
@@ -64972,7 +65281,9 @@ function createOptionsPanel(host, container, close) {
     const iconWrap = header.createDiv({ cls: "notelens-tool-panel-icon" });
     if (icon === "eraser") setEraserIcon(iconWrap, 19);
     else (0, import_obsidian15.setIcon)(iconWrap, icon);
-    header.createDiv({ cls: "notelens-tool-heading", text: tr(title) });
+    const heading = header.createDiv({ cls: "notelens-tool-heading", text: tr(title) });
+    const meta = header.createSpan({ cls: "notelens-tool-meta" });
+    return { heading, iconWrap, meta };
   }
   const selectSection = panel.createDiv({ cls: "notelens-panel-section notelens-panel-select" });
   createPanelHeader(selectSection, "mouse-pointer-2", "Selecci\xF3n");
@@ -64997,9 +65308,10 @@ function createOptionsPanel(host, container, close) {
   }
   selectSection.createDiv({ cls: "notelens-panel-hint", text: tr("Arrastra sobre la tinta para seleccionarla. Doble clic en un hueco crea un cuadro de texto.") });
   const penSection = panel.createDiv({ cls: "notelens-panel-section notelens-panel-pen" });
-  createPanelHeader(penSection, "pen-tool", "Bol\xEDgrafo");
-  const penHeading = penSection.querySelector(".notelens-tool-heading");
-  const penHeadingIcon = penSection.querySelector(".notelens-tool-panel-icon");
+  const penHeader = createPanelHeader(penSection, "pen-tool", "Bol\xEDgrafo");
+  const penHeading = penHeader.heading;
+  const penHeadingIcon = penHeader.iconWrap;
+  const penMeta = penHeader.meta;
   const previewWrap = penSection.createDiv({ cls: "notelens-pen-preview" });
   const previewRenderer = new CanvasRenderer(previewWrap);
   const PREVIEW_H = 46;
@@ -65068,7 +65380,8 @@ function createOptionsPanel(host, container, close) {
   const recentRow = penSection.createDiv({ cls: "notelens-color-grid" });
   penSection.createDiv({ cls: "notelens-panel-label", text: tr("Tinta") });
   const paletteGrid = penSection.createDiv({ cls: "notelens-color-grid" });
-  for (const c3 of PALETTE_COLORS) addColorSwatch(paletteGrid, c3);
+  const penSwatches = [];
+  for (const c3 of PALETTE_COLORS) penSwatches.push([addColorSwatch(paletteGrid, c3), c3]);
   const customRow = penSection.createDiv({ cls: "notelens-custom-color" });
   const customIcon = customRow.createSpan({ cls: "notelens-mode-icon" });
   (0, import_obsidian15.setIcon)(customIcon, "pipette");
@@ -65088,9 +65401,27 @@ function createOptionsPanel(host, container, close) {
       onPick(c3);
       close();
     };
+    return sw;
   }
   const highlighterSection = panel.createDiv({ cls: "notelens-panel-section notelens-panel-highlighter" });
-  createPanelHeader(highlighterSection, "highlighter", "Resaltador");
+  const hlHeader = createPanelHeader(highlighterSection, "highlighter", "Resaltador");
+  const hlPreview = highlighterSection.createDiv({ cls: "notelens-highlighter-preview" });
+  const hlSampleText = hlPreview.createSpan({ cls: "notelens-hl-preview-text", text: tr("Idea clave") });
+  const hlSvg = hlPreview.createSvg("svg", { cls: "notelens-hl-preview-svg" });
+  hlSvg.setAttr("viewBox", "0 0 260 44");
+  hlSvg.setAttr("preserveAspectRatio", "none");
+  const hlGroup = hlSvg.createSvg("g");
+  hlGroup.setAttr("transform", "translate(10, 0) skewX(-14)");
+  const hlBand = hlGroup.createSvg("path");
+  hlBand.setAttr("d", "M 24 22 L 236 22");
+  hlBand.setAttr("fill", "none");
+  hlBand.setAttr("stroke-linecap", "butt");
+  const refreshHighlighterPreview = () => {
+    hlBand.setAttr("stroke", host.highlighterColorHex);
+    hlBand.setAttr("stroke-opacity", String(host.highlighterIntensity));
+    hlBand.setAttr("stroke-width", String(Math.max(10, Math.min(28, host.highlighterWidth * 0.7))));
+    hlSampleText.setAttr("data-bright", String(host.highlighterIntensity > 0.55));
+  };
   highlighterSection.createDiv({ cls: "notelens-panel-label", text: tr("Trazo ancho") });
   const highlighterWidthRow = highlighterSection.createDiv({ cls: "notelens-width-presets notelens-marker-widths" });
   const highlighterDots = [];
@@ -65118,10 +65449,13 @@ function createOptionsPanel(host, container, close) {
   highlighterSlider.oninput = () => {
     host.setStrokeIntensity(parseFloat(highlighterSlider.value));
     highlighterOpacityValue.setText(`${Math.round(host.highlighterIntensity * 100)}%`);
+    hlHeader.meta.setText(`${host.highlighterWidth} px \xB7 ${Math.round(host.highlighterIntensity * 100)}%`);
+    refreshHighlighterPreview();
   };
   highlighterSection.createDiv({ cls: "notelens-panel-label", text: tr("Color fluorescente") });
   const highlighterPalette = highlighterSection.createDiv({ cls: "notelens-color-grid" });
-  for (const c3 of HIGHLIGHTER_COLORS) addColorSwatch(highlighterPalette, c3, (hex) => host.setHighlighterColor(hex));
+  const hlSwatches = [];
+  for (const c3 of HIGHLIGHTER_COLORS) hlSwatches.push([addColorSwatch(highlighterPalette, c3, (hex) => host.setHighlighterColor(hex)), c3]);
   const highlighterCustomRow = highlighterSection.createDiv({ cls: "notelens-custom-color" });
   (0, import_obsidian15.setIcon)(highlighterCustomRow.createSpan({ cls: "notelens-mode-icon" }), "pipette");
   highlighterCustomRow.createSpan({ text: tr(" Fluor personalizado...") });
@@ -65133,7 +65467,7 @@ function createOptionsPanel(host, container, close) {
     close();
   };
   const eraserSection = panel.createDiv({ cls: "notelens-panel-section notelens-panel-eraser" });
-  createPanelHeader(eraserSection, "eraser", "Goma");
+  const eraserHeader = createPanelHeader(eraserSection, "eraser", "Goma");
   const INK_PATH = "M10 34 C 26 8, 44 8, 58 24 S 92 44, 112 22 S 142 10, 154 26";
   const maskId = `notelens-eraser-cut-${Math.random().toString(36).slice(2, 8)}`;
   const preview = eraserSection.createDiv({ cls: "notelens-eraser-preview" });
@@ -65231,9 +65565,10 @@ function createOptionsPanel(host, container, close) {
   };
   textSection.createDiv({ cls: "notelens-panel-label", text: tr("Color de texto") });
   const textColorRow = textSection.createDiv({ cls: "notelens-color-grid" });
-  for (const c3 of TEXT_COLORS) addColorSwatch(textColorRow, c3, (hex) => host.setTextColor(hex));
+  const textSwatches = [];
+  for (const c3 of TEXT_COLORS) textSwatches.push([addColorSwatch(textColorRow, c3, (hex) => host.setTextColor(hex)), c3]);
   const shapeSection = panel.createDiv({ cls: "notelens-panel-section notelens-panel-shape" });
-  createPanelHeader(shapeSection, "shapes", "Formas");
+  const shapeHeader = createPanelHeader(shapeSection, "shapes", "Formas");
   shapeSection.createDiv({ cls: "notelens-panel-label", text: tr("Tipo de forma") });
   const shapeRow = shapeSection.createDiv({ cls: "notelens-shape-types" });
   const shapeButtons = [];
@@ -65275,7 +65610,8 @@ function createOptionsPanel(host, container, close) {
   }
   shapeSection.createDiv({ cls: "notelens-panel-label", text: tr("Color del contorno") });
   const shapeColors = shapeSection.createDiv({ cls: "notelens-color-grid" });
-  for (const c3 of PALETTE_COLORS) addColorSwatch(shapeColors, c3);
+  const shapeBorderSwatches = [];
+  for (const c3 of PALETTE_COLORS) shapeBorderSwatches.push([addColorSwatch(shapeColors, c3), c3]);
   const fillToggleRow = shapeSection.createEl("label", { cls: "notelens-fill-toggle" });
   const fillToggle = fillToggleRow.createEl("input");
   fillToggle.type = "checkbox";
@@ -65284,7 +65620,8 @@ function createOptionsPanel(host, container, close) {
   fillToggle.onchange = () => host.setShapeFillEnabled(fillToggle.checked);
   shapeSection.createDiv({ cls: "notelens-panel-label", text: tr("Color del relleno") });
   const fillColors = shapeSection.createDiv({ cls: "notelens-color-grid notelens-fill-color-grid" });
-  for (const c3 of PALETTE_COLORS) addColorSwatch(fillColors, c3, (hex) => host.setShapeFillColor(hex));
+  const shapeFillSwatches = [];
+  for (const c3 of PALETTE_COLORS) shapeFillSwatches.push([addColorSwatch(fillColors, c3, (hex) => host.setShapeFillColor(hex)), c3]);
   shapeSection.createDiv({ cls: "notelens-panel-label", text: tr("Opacidad del relleno") });
   const fillOpacityRow = shapeSection.createDiv({ cls: "notelens-intensity-row" });
   const fillOpacity = fillOpacityRow.createEl("input", { cls: "onenote-width-slider notelens-tool-slider" });
@@ -65330,9 +65667,21 @@ function createOptionsPanel(host, container, close) {
     penHeading.setText(tr(nib.label));
     penHeadingIcon.empty();
     (0, import_obsidian15.setIcon)(penHeadingIcon, nib.icon);
+    penMeta.setText(`${host.strokeWidth} px`);
+    hlHeader.meta.setText(`${host.highlighterWidth} px \xB7 ${Math.round(host.highlighterIntensity * 100)}%`);
+    eraserHeader.meta.setText(`${host.eraserSize} px`);
+    shapeHeader.meta.setText(`${host.strokeWidth} px`);
     nibHint.setText(tr(nib.hint));
     for (const [b3, id] of nibButtons) b3.toggleClass("active", id === host.penStyle);
-    if (!panel.hasClass("hidden")) renderPreview();
+    for (const [sw, hex] of penSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.penColorHex.toLowerCase());
+    for (const [sw, hex] of hlSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.highlighterColorHex.toLowerCase());
+    for (const [sw, hex] of textSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.textColor.toLowerCase());
+    for (const [sw, hex] of shapeBorderSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.penColorHex.toLowerCase());
+    for (const [sw, hex] of shapeFillSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.shapeFillColor.toLowerCase());
+    if (!panel.hasClass("hidden")) {
+      renderPreview();
+      refreshHighlighterPreview();
+    }
     highlighterSlider.value = String(host.highlighterIntensity);
     highlighterOpacityValue.setText(`${Math.round(host.highlighterIntensity * 100)}%`);
     highlighterColorInput.value = host.highlighterColorHex;
@@ -65340,7 +65689,10 @@ function createOptionsPanel(host, container, close) {
     if (host.recentColors.length === 0) {
       recentRow.createDiv({ cls: "notelens-recent-empty", text: tr("Sin colores recientes") });
     } else {
-      for (const c3 of host.recentColors) addColorSwatch(recentRow, c3);
+      for (const c3 of host.recentColors) {
+        const sw = addColorSwatch(recentRow, c3);
+        sw.toggleClass("is-selected", c3.toLowerCase() === host.penColorHex.toLowerCase());
+      }
     }
   }
   panelHooks(panel).__refresh = refresh;
@@ -65386,7 +65738,10 @@ function createSettingsPanel(host, container) {
   const panel = container.createDiv({ cls: "notelens-settings-panel hidden" });
   shield(panel);
   const header = panel.createDiv({ cls: "notelens-settings-header" });
-  header.createSpan({ text: tr("Formato del fondo") });
+  const headerTitle = header.createDiv({ cls: "notelens-settings-header-title" });
+  const headerIcon = headerTitle.createSpan({ cls: "notelens-settings-header-icon" });
+  (0, import_obsidian15.setIcon)(headerIcon, "sliders-horizontal");
+  headerTitle.createSpan({ text: tr("Formato del fondo") });
   const closeBtn = header.createEl("button", { cls: "notelens-embed-close" });
   (0, import_obsidian15.setIcon)(closeBtn, "x");
   closeBtn.onclick = () => panel.addClass("hidden");
@@ -65409,11 +65764,6 @@ function createSettingsPanel(host, container) {
     };
     bgButtons.push([b3, opt.id]);
   }
-  const openSettings = panel.createEl("button", { cls: "notelens-settings-link" });
-  (0, import_obsidian15.setIcon)(openSettings.createSpan(), "settings-2");
-  openSettings.createSpan({ text: tr("Ajustes del plugin") });
-  openSettings.title = tr("Abre los ajustes de NoteLens en Obsidian");
-  openSettings.onclick = () => host.openPluginSettings();
   const marginControl = panel.createEl("label", { cls: "notelens-settings-margin" });
   const marginIcon = marginControl.createSpan({ cls: "notelens-settings-margin-icon" });
   (0, import_obsidian15.setIcon)(marginIcon, "separator-vertical");
@@ -65435,13 +65785,8 @@ function createSettingsPanel(host, container) {
     syncMarginToggle();
   };
   syncMarginToggle();
-  panelHooks(container).__refreshPaperSettings = () => {
-    const current = host.background === "margin" ? "lines" : host.background;
-    for (const [button, pattern] of bgButtons) button.toggleClass("active", pattern === current);
-    syncMarginToggle();
-  };
   panel.createDiv({ cls: "notelens-settings-label", text: tr("Tama\xF1o de cuadr\xEDcula") });
-  const gridRow = panel.createDiv({ cls: "notelens-settings-row" });
+  const gridRow = panel.createDiv({ cls: "notelens-settings-row notelens-settings-segmented" });
   const gridButtons = [];
   for (const opt of [{ id: "small", label: "Peque\xF1a" }, { id: "medium", label: "Mediana" }, { id: "large", label: "Grande" }]) {
     const b3 = gridRow.createEl("button", { cls: "notelens-settings-choice" });
@@ -65455,6 +65800,7 @@ function createSettingsPanel(host, container) {
   for (const [btn2, id] of gridButtons) btn2.toggleClass("active", id === host.gridSize);
   panel.createDiv({ cls: "notelens-settings-label", text: tr("Color de l\xEDnea") });
   const lineRow = panel.createDiv({ cls: "notelens-color-grid" });
+  const lineSwatches = [];
   for (const c3 of LINE_COLORS) {
     const sw = lineRow.createDiv({ cls: "notelens-color-swatch" });
     sw.style.backgroundColor = c3;
@@ -65465,9 +65811,11 @@ function createSettingsPanel(host, container) {
       lineRow.querySelectorAll(".notelens-color-swatch").forEach((s3) => s3.removeClass("active"));
       sw.addClass("active");
     };
+    lineSwatches.push([sw, c3]);
   }
   panel.createDiv({ cls: "notelens-settings-label", text: tr("Color de p\xE1gina") });
   const pageGrid = panel.createDiv({ cls: "notelens-color-grid" });
+  const pageSwatches = [];
   for (const c3 of PAGE_COLORS) {
     const sw = pageGrid.createDiv({ cls: "notelens-color-swatch" });
     sw.style.backgroundColor = c3;
@@ -65478,6 +65826,7 @@ function createSettingsPanel(host, container) {
       pageGrid.querySelectorAll(".notelens-color-swatch").forEach((s3) => s3.removeClass("active"));
       sw.addClass("active");
     };
+    pageSwatches.push([sw, c3]);
   }
   const customPage = panel.createDiv({ cls: "notelens-custom-color notelens-paper-custom" });
   (0, import_obsidian15.setIcon)(customPage.createSpan({ cls: "notelens-mode-icon" }), "palette");
@@ -65490,12 +65839,30 @@ function createSettingsPanel(host, container) {
     pageGrid.querySelectorAll(".notelens-color-swatch").forEach((s3) => s3.removeClass("active"));
   };
   panel.createDiv({ cls: "notelens-settings-sep" });
-  const resetBtn = panel.createEl("button", { cls: "notelens-settings-action" });
+  const footer = panel.createDiv({ cls: "notelens-settings-footer" });
+  const resetBtn = footer.createEl("button", { cls: "notelens-settings-action" });
   (0, import_obsidian15.setIcon)(resetBtn.createSpan(), "maximize");
   resetBtn.createSpan({ text: tr(" Restablecer vista") });
   resetBtn.onclick = () => {
     host.resetView();
     panel.addClass("hidden");
+  };
+  const openSettings = footer.createEl("button", { cls: "notelens-settings-link" });
+  (0, import_obsidian15.setIcon)(openSettings.createSpan(), "settings-2");
+  openSettings.createSpan({ text: tr("Ajustes del plugin") });
+  openSettings.title = tr("Abre los ajustes de NoteLens en Obsidian");
+  openSettings.onclick = () => {
+    panel.addClass("hidden");
+    host.openPluginSettings();
+  };
+  panelHooks(container).__refreshPaperSettings = () => {
+    const current = host.background === "margin" ? "lines" : host.background;
+    for (const [button, pattern] of bgButtons) button.toggleClass("active", pattern === current);
+    for (const [button, size] of gridButtons) button.toggleClass("active", size === host.gridSize);
+    for (const [sw, hex] of lineSwatches) sw.toggleClass("active", hex.toLowerCase() === host.lineColor.toLowerCase());
+    for (const [sw, hex] of pageSwatches) sw.toggleClass("active", hex.toLowerCase() === host.backgroundColor.toLowerCase());
+    customPageInput.value = host.backgroundColor;
+    syncMarginToggle();
   };
   btn.onclick = (e) => {
     e.stopPropagation();
@@ -66392,11 +66759,12 @@ var OneNoteCanvasView = class _OneNoteCanvasView extends import_obsidian16.FileV
   updateBackground() {
     const ws = this.workspaceEl;
     ws.setAttr("data-bg", this.data.background);
-    ws.setAttr("data-bg-tone", isLightColor(this.data.backgroundColor) ? "light" : "dark");
+    const light = isLightColor(this.data.backgroundColor);
+    ws.setAttr("data-bg-tone", light ? "light" : "dark");
     ws.style.backgroundColor = this.data.backgroundColor || DEFAULT_BG_COLOR;
-    const tone = isLightColor(this.data.backgroundColor) ? 0.2 : 0.22;
+    const tone = light ? 0.2 : 0.22;
     const line = hexToRgba(this.data.lineColor || DEFAULT_LINE_COLOR, tone);
-    const glow = isLightColor(this.data.backgroundColor) ? "linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0))" : "linear-gradient(180deg, rgba(255, 255, 255, 0.018), rgba(255, 255, 255, 0))";
+    const glow = light ? "linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0))" : "linear-gradient(180deg, rgba(255, 255, 255, 0.018), rgba(255, 255, 255, 0))";
     switch (this.data.background) {
       case "dots":
         ws.style.backgroundImage = `radial-gradient(${line} 1px, transparent 1.35px), ${glow}`;
@@ -66414,6 +66782,7 @@ var OneNoteCanvasView = class _OneNoteCanvasView extends import_obsidian16.FileV
     this.updateMarginLine();
     this.updateBackgroundPosition();
     this.applyContrastDefaults();
+    ws.querySelectorAll(".notelens-chart-frame").forEach((frame2) => frame2.dispatchEvent(new CustomEvent("notelens-theme-change")));
   }
   /** Default ink and text were light-on-dark; on a light page they vanished. */
   applyContrastDefaults() {
@@ -73272,14 +73641,22 @@ async function probeOne(base) {
   }
   return null;
 }
-var NOTELENS_BUILD = true ? "3.4.1" : "desconocida";
+var NOTELENS_BUILD = true ? "3.5.0" : "desconocida";
 var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
+    this.activeFilter = "all";
+    this.resetTimer = null;
   }
   display() {
     this.renderTab();
+  }
+  hide() {
+    if (this.resetTimer !== null) {
+      window.clearTimeout(this.resetTimer);
+      this.resetTimer = null;
+    }
   }
   /**
    * Every setting, named and described apart from how it is drawn. Obsidian
@@ -73297,20 +73674,169 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
    */
   renderTab() {
     const { containerEl } = this;
-    containerEl.empty();
-    const stamp = containerEl.createDiv({ cls: "setting-item-description notelens-build-stamp" });
-    stamp.setText(tr("NoteLens \xB7 versi\xF3n cargada: {p0}", { p0: NOTELENS_BUILD }));
-    for (const item of this.items()) {
-      if (item.visible && !item.visible()) continue;
-      item.before?.(containerEl);
-      item.render(new import_obsidian17.Setting(containerEl));
+    if (this.resetTimer !== null) {
+      window.clearTimeout(this.resetTimer);
+      this.resetTimer = null;
     }
-    containerEl.createEl("p", { cls: "setting-item-description", text: tr("Las herramientas y la interfaz cambian al momento en las pizarras abiertas. Lo que hay bajo \xABPizarras nuevas\xBB solo afecta a las que crees a partir de ahora.") });
+    containerEl.empty();
+    containerEl.addClass("notelens-settings-tab");
+    const hero = containerEl.createDiv({ cls: "notelens-settings-hero" });
+    const heroMain = hero.createDiv({ cls: "notelens-settings-hero-main" });
+    const heroBadge = heroMain.createDiv({ cls: "notelens-settings-hero-badge" });
+    (0, import_obsidian17.setIcon)(heroBadge, "pen-tool");
+    const heroCopy = heroMain.createDiv({ cls: "notelens-settings-hero-copy" });
+    const titleRow = heroCopy.createDiv({ cls: "notelens-settings-hero-title-row" });
+    titleRow.createSpan({ cls: "notelens-settings-hero-title", text: "NoteLens" });
+    titleRow.createSpan({ cls: "notelens-settings-version-pill", text: `v${NOTELENS_BUILD}` });
+    heroCopy.createDiv({ cls: "notelens-settings-hero-desc", text: tr("Pizarra infinita, tinta vectorial, Word/PowerPoint y estudio local en Obsidian.") });
+    const stamp = heroCopy.createDiv({ cls: "setting-item-description notelens-build-stamp" });
+    stamp.setText(tr("NoteLens \xB7 versi\xF3n cargada: {p0}", { p0: NOTELENS_BUILD }));
+    const heroActions = hero.createDiv({ cls: "notelens-settings-hero-actions" });
+    const resetBtn = heroActions.createEl("button", { cls: "notelens-settings-reset-btn", text: tr("Restablecer ajustes") });
+    let resetArmed = false;
+    resetBtn.onclick = () => {
+      if (!resetArmed) {
+        resetArmed = true;
+        resetBtn.addClass("is-armed");
+        resetBtn.setText(tr("\xBFConfirmar restablecimiento?"));
+        this.resetTimer = window.setTimeout(() => {
+          resetArmed = false;
+          resetBtn.removeClass("is-armed");
+          resetBtn.setText(tr("Restablecer ajustes"));
+          this.resetTimer = null;
+        }, 3500);
+        return;
+      }
+      if (this.resetTimer !== null) {
+        window.clearTimeout(this.resetTimer);
+        this.resetTimer = null;
+      }
+      const keptInkMemory = this.plugin.settings.inkMemory;
+      Object.assign(this.plugin.settings, { ...DEFAULT_SETTINGS, inkMemory: keptInkMemory });
+      setLocale(this.plugin.settings.language);
+      void this.plugin.saveSettings();
+      this.renderTab();
+      new import_obsidian17.Notice(tr("Ajustes restablecidos a los valores por defecto."));
+    };
+    const tabs = containerEl.createDiv({ cls: "notelens-settings-tabs" });
+    const filters = [
+      { id: "all", icon: "layout-grid", label: tr("Todo") },
+      { id: "board", icon: "grid", label: tr("Pizarra") },
+      { id: "tools", icon: "palette", label: tr("Herramientas") },
+      { id: "ink", icon: "pen-line", label: tr("Tinta y gestos") },
+      { id: "ai", icon: "cpu", label: tr("IA y traductor") }
+    ];
+    for (const f3 of filters) {
+      const pill = tabs.createEl("button", { cls: `notelens-settings-tab-pill ${this.activeFilter === f3.id ? "is-active" : ""}` });
+      (0, import_obsidian17.setIcon)(pill.createSpan({ cls: "notelens-settings-tab-icon" }), f3.icon);
+      pill.createSpan({ text: f3.label });
+      pill.onclick = () => {
+        if (this.activeFilter === f3.id) return;
+        this.activeFilter = f3.id;
+        this.renderTab();
+      };
+    }
+    let refreshPreview = () => {
+    };
+    if (this.activeFilter === "all" || this.activeFilter === "board" || this.activeFilter === "tools") {
+      refreshPreview = this.mountLivePreview(containerEl);
+      refreshPreview();
+    }
+    const visibleItems = this.items(refreshPreview).filter((item) => {
+      if (item.visible && !item.visible()) return false;
+      if (this.activeFilter === "all") return true;
+      return item.group === this.activeFilter;
+    });
+    let card = null;
+    const ensureCard = () => {
+      if (!card) card = containerEl.createDiv({ cls: "notelens-settings-card" });
+      return card;
+    };
+    for (const item of visibleItems) {
+      if (item.isHeading) {
+        card = containerEl.createDiv({ cls: "notelens-settings-card" });
+        const headingSetting = new import_obsidian17.Setting(card);
+        item.render(headingSetting);
+        headingSetting.settingEl.addClass("notelens-settings-card-head");
+        if (item.icon) {
+          const iconWrap = createSpan({ cls: "notelens-settings-card-icon" });
+          (0, import_obsidian17.setIcon)(iconWrap, item.icon);
+          headingSetting.nameEl.prepend(iconWrap);
+        }
+        continue;
+      }
+      const host = ensureCard();
+      item.before?.(host);
+      item.render(new import_obsidian17.Setting(host));
+    }
+    containerEl.createEl("p", { cls: "setting-item-description notelens-settings-footnote", text: tr("Las herramientas y la interfaz cambian al momento en las pizarras abiertas. Lo que hay bajo \xABPizarras nuevas\xBB solo afecta a las que crees a partir de ahora.") });
   }
-  items() {
+  mountLivePreview(parent) {
+    const wrap = parent.createDiv({ cls: "notelens-settings-preview-card" });
+    const head = wrap.createDiv({ cls: "notelens-settings-preview-head" });
+    const title = head.createDiv({ cls: "notelens-settings-preview-title" });
+    (0, import_obsidian17.setIcon)(title.createSpan({ cls: "notelens-settings-card-icon" }), "eye");
+    title.createSpan({ text: tr("Vista previa en vivo") });
+    const meta = head.createSpan({ cls: "notelens-settings-preview-meta" });
+    const stage = wrap.createDiv({ cls: "notelens-settings-preview" });
+    const marginLine = stage.createDiv({ cls: "notelens-settings-preview-margin" });
+    const svg = stage.createSvg("svg", { cls: "notelens-settings-preview-svg" });
+    svg.setAttr("viewBox", "0 0 360 110");
+    svg.setAttr("preserveAspectRatio", "none");
+    const hlPath = svg.createSvg("path");
+    hlPath.setAttr("d", "M 32 76 L 172 76");
+    hlPath.setAttr("fill", "none");
+    hlPath.setAttr("stroke-linecap", "square");
+    const penPath = svg.createSvg("path");
+    penPath.setAttr("d", "M 30 40 C 75 18, 120 62, 168 32 C 194 18, 224 46, 248 34");
+    penPath.setAttr("fill", "none");
+    penPath.setAttr("stroke-linecap", "round");
+    const sampleText = stage.createDiv({ cls: "notelens-settings-preview-text", text: tr("Apuntes de clase") });
+    const sticky = stage.createDiv({ cls: "notelens-settings-preview-sticky", text: tr("Recordatorio") });
+    return () => {
+      const s3 = this.plugin.settings;
+      const light = isLightColor(s3.defaultPageColor);
+      const step = s3.defaultGridSize === "small" ? 14 : s3.defaultGridSize === "large" ? 30 : 22;
+      const line = hexToRgba(s3.defaultLineColor, light ? 0.28 : 0.3);
+      let bgImage = "none";
+      if (s3.defaultBackground === "dots") bgImage = `radial-gradient(${line} 1.1px, transparent 1.25px)`;
+      else if (s3.defaultBackground === "grid") bgImage = `linear-gradient(${line} 1px, transparent 1px), linear-gradient(90deg, ${line} 1px, transparent 1px)`;
+      else if (s3.defaultBackground === "lines") bgImage = `linear-gradient(${line} 1px, transparent 1px)`;
+      stage.setAttr("data-bg", s3.defaultBackground);
+      stage.setAttr("data-bg-tone", light ? "light" : "dark");
+      stage.setCssProps({
+        "--nl-prev-bg": s3.defaultPageColor,
+        "--nl-prev-img": bgImage,
+        "--nl-prev-step": `${step}px ${step}px`
+      });
+      marginLine.toggleClass("hidden", !s3.defaultMargin);
+      const penHex = s3.penColor === "auto" ? light ? "#1f2937" : "#e5e7eb" : s3.penColor;
+      penPath.setAttr("stroke", penHex);
+      penPath.setAttr("stroke-width", String(Math.min(14, Math.max(1.2, s3.penWidth * 0.9))));
+      penPath.setAttr("stroke-opacity", s3.penStyle === "pencil" ? "0.78" : "0.96");
+      hlPath.setAttr("stroke", s3.highlighterColor);
+      hlPath.setAttr("stroke-opacity", String(s3.highlighterOpacity));
+      hlPath.setAttr("stroke-width", String(Math.min(26, Math.max(10, s3.highlighterWidth * 0.65))));
+      sampleText.setCssProps({
+        "--nl-prev-font": fontStack(s3.defaultTextFont),
+        "--nl-prev-size": `${Math.min(22, Math.max(13, Math.round(s3.textSize * 0.85)))}px`,
+        "--nl-prev-color": light ? "#111827" : "#f8fafc"
+      });
+      sticky.setCssProps({
+        "--nl-prev-sticky-bg": s3.defaultStickyColor,
+        "--nl-prev-sticky-fg": isLightColor(s3.defaultStickyColor) ? "#1e293b" : "#f8fafc"
+      });
+      meta.setText(`${s3.penWidth} px \xB7 ${s3.textSize} px`);
+    };
+  }
+  items(onPreview = () => {
+  }) {
     const s3 = this.plugin.settings;
-    const save = () => void this.plugin.saveSettings();
-    const heading = (name) => ({ name, searchable: false, render: (setting) => {
+    const save = () => {
+      void this.plugin.saveSettings();
+      onPreview();
+    };
+    const heading = (name, group, icon) => ({ name, group, icon, isHeading: true, searchable: false, render: (setting) => {
       setting.setName(name).setHeading();
     } });
     const memory = detectMemoryGb();
@@ -73339,6 +73865,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
     const petShown = () => EXPERIMENTAL.assistant && s3.showAssistantPet;
     return [
       {
+        group: "general",
         name: tr("Idioma"),
         desc: tr("\xABAutom\xE1tico\xBB sigue el idioma de Obsidian. Las pizarras abiertas se actualizan al cambiarlo."),
         render: (setting) => {
@@ -73350,18 +73877,20 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
           }));
         }
       },
-      heading(tr("Pizarras nuevas")),
+      heading(tr("Pizarras nuevas"), "board", "layout-template"),
       {
+        group: "board",
         name: tr("Estilo de p\xE1gina"),
         desc: tr("Patr\xF3n de fondo con el que se crean las pizarras nuevas."),
         render: (setting) => {
-          setting.setName(tr("Estilo de p\xE1gina")).setDesc(tr("Patr\xF3n de fondo con el que se crean las pizarras nuevas.")).addDropdown((d3) => d3.addOptions({ blank: "Liso", dots: "Puntos", grid: "Rejilla", lines: "Rayas" }).setValue(s3.defaultBackground).onChange((v3) => {
+          setting.setName(tr("Estilo de p\xE1gina")).setDesc(tr("Patr\xF3n de fondo con el que se crean las pizarras nuevas.")).addDropdown((d3) => d3.addOptions({ blank: tr("Liso"), dots: tr("Puntos"), grid: tr("Rejilla"), lines: tr("Rayas") }).setValue(s3.defaultBackground).onChange((v3) => {
             s3.defaultBackground = v3;
             save();
           }));
         }
       },
       {
+        group: "board",
         name: tr("Margen izquierdo"),
         desc: tr("Gu\xEDa independiente que puede combinarse con cualquier estilo de p\xE1gina."),
         render: (setting) => {
@@ -73372,6 +73901,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "board",
         name: tr("Tama\xF1o de la cuadr\xEDcula"),
         desc: tr("Separaci\xF3n entre puntos, l\xEDneas o celdas de la rejilla."),
         render: (setting) => {
@@ -73382,6 +73912,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "board",
         name: tr("Color de p\xE1gina"),
         render: (setting) => {
           setting.setName(tr("Color de p\xE1gina")).addColorPicker((c3) => c3.setValue(s3.defaultPageColor).onChange((v3) => {
@@ -73391,6 +73922,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "board",
         name: tr("Color de las l\xEDneas del fondo"),
         render: (setting) => {
           setting.setName(tr("Color de las l\xEDneas del fondo")).addColorPicker((c3) => c3.setValue(s3.defaultLineColor).onChange((v3) => {
@@ -73399,18 +73931,22 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
           }));
         }
       },
-      heading(tr("Herramientas")),
+      heading(tr("Herramientas"), "tools", "palette"),
       {
+        group: "tools",
         name: tr("Grosor del l\xE1piz"),
         desc: tr("Grosor inicial en p\xEDxeles."),
         render: (setting) => {
+          const badge = setting.controlEl.createSpan({ cls: "notelens-slider-badge", text: `${s3.penWidth} px` });
           setting.setName(tr("Grosor del l\xE1piz")).setDesc(tr("Grosor inicial en p\xEDxeles.")).addSlider((sl) => sl.setLimits(1, 18, 0.5).setValue(s3.penWidth).onChange((v3) => {
             s3.penWidth = v3;
+            badge.setText(`${v3} px`);
             save();
           }));
         }
       },
       {
+        group: "tools",
         name: tr("Color del l\xE1piz"),
         desc: tr("Con \xABAutom\xE1tico\xBB la tinta es oscura en p\xE1ginas claras y clara en p\xE1ginas oscuras."),
         render: (setting) => {
@@ -73428,31 +73964,40 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "tools",
         name: tr("Subrayador"),
         desc: tr("Color, grosor y opacidad iniciales."),
         render: (setting) => {
+          const badge = setting.controlEl.createSpan({ cls: "notelens-slider-badge", text: `${s3.highlighterWidth} px \xB7 ${Math.round(s3.highlighterOpacity * 100)}%` });
+          const syncBadge = () => badge.setText(`${s3.highlighterWidth} px \xB7 ${Math.round(s3.highlighterOpacity * 100)}%`);
           setting.setName(tr("Subrayador")).setDesc(tr("Color, grosor y opacidad iniciales.")).addColorPicker((c3) => c3.setValue(s3.highlighterColor).onChange((v3) => {
             s3.highlighterColor = v3;
             save();
           })).addSlider((sl) => sl.setLimits(8, 48, 2).setValue(s3.highlighterWidth).onChange((v3) => {
             s3.highlighterWidth = v3;
+            syncBadge();
             save();
           })).addSlider((sl) => sl.setLimits(0.1, 0.9, 0.05).setValue(s3.highlighterOpacity).onChange((v3) => {
             s3.highlighterOpacity = v3;
+            syncBadge();
             save();
           }));
         }
       },
       {
+        group: "tools",
         name: tr("Tama\xF1o de texto"),
         render: (setting) => {
+          const badge = setting.controlEl.createSpan({ cls: "notelens-slider-badge", text: `${s3.textSize} px` });
           setting.setName(tr("Tama\xF1o de texto")).addSlider((sl) => sl.setLimits(10, 72, 1).setValue(s3.textSize).onChange((v3) => {
             s3.textSize = v3;
+            badge.setText(`${v3} px`);
             save();
           }));
         }
       },
       {
+        group: "tools",
         name: tr("Punta del l\xE1piz"),
         desc: tr("Trazo con el que empieza la herramienta de l\xE1piz."),
         render: (setting) => {
@@ -73463,6 +74008,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "tools",
         name: tr("Fuente del texto"),
         desc: tr("Tipograf\xEDa con la que se crean los cuadros de texto."),
         render: (setting) => {
@@ -73473,16 +74019,18 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "tools",
         name: tr("Color de las notas adhesivas"),
         desc: tr("Papel con el que nace cada posit nuevo."),
         render: (setting) => {
-          setting.setName(tr("Color de las notas adhesivas")).setDesc(tr("Papel con el que nace cada posit nuevo.")).addDropdown((d3) => d3.addOptions({ "#fff2a8": "Amarillo", "#ffd9a0": "Naranja", "#ffd7e5": "Rosa", "#d8f5c9": "Verde", "#cde8ff": "Azul", "#eadbff": "Lila", "#f4f1e8": "Blanco roto" }).setValue(s3.defaultStickyColor).onChange((v3) => {
+          setting.setName(tr("Color de las notas adhesivas")).setDesc(tr("Papel con el que nace cada posit nuevo.")).addDropdown((d3) => d3.addOptions({ "#fff2a8": tr("Amarillo"), "#ffd9a0": tr("Naranja"), "#ffd7e5": tr("Rosa"), "#d8f5c9": tr("Verde"), "#cde8ff": tr("Azul"), "#eadbff": tr("Lila"), "#f4f1e8": tr("Blanco roto") }).setValue(s3.defaultStickyColor).onChange((v3) => {
             s3.defaultStickyColor = v3;
             save();
           }));
         }
       },
       {
+        group: "tools",
         name: tr("Calculadora en grados"),
         desc: tr("Desact\xEDvalo para trabajar en radianes por defecto."),
         render: (setting) => {
@@ -73492,8 +74040,9 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
           }));
         }
       },
-      heading(tr("Comportamiento")),
+      heading(tr("Comportamiento"), "ink", "mouse-pointer-click"),
       {
+        group: "ink",
         name: tr("La rueda del rat\xF3n hace zoom"),
         desc: tr("Desactivado: la rueda desplaza la p\xE1gina y Ctrl+rueda hace zoom, como OneNote."),
         render: (setting) => {
@@ -73504,6 +74053,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ink",
         name: tr("Dibujar con el dedo"),
         desc: tr("Activado: el dedo dibuja siempre con la herramienta activa; dos dedos desplazan y hacen zoom. Desactivado: el dedo dibuja hasta que uses un l\xE1piz \xF3ptico, y a partir de ah\xED solo desplaza para no marcar la pizarra con la mano."),
         render: (setting) => {
@@ -73514,6 +74064,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ink",
         name: tr("Mantener el l\xE1piz convierte el dibujo en forma"),
         desc: tr("Dibuja un c\xEDrculo, un rect\xE1ngulo, un tri\xE1ngulo, un rombo, una l\xEDnea o una flecha y deja el l\xE1piz quieto un momento sin levantarlo: se convierte en la forma limpia. Ctrl+Z devuelve el trazo."),
         render: (setting) => {
@@ -73523,22 +74074,24 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
           }));
         }
       },
-      heading(tr("Escritura a mano")),
+      heading(tr("Escritura a mano"), "ink", "sigma"),
       {
+        group: "ink",
         name: tr("Tu letra"),
         desc: tr("Cada s\xEDmbolo que corriges o confirmas en \xABRevisar\xBB al insertar una ecuaci\xF3n ense\xF1a a NoteLens c\xF3mo escribes. Solo se guardan medidas del trazo, en este dispositivo."),
         render: (setting) => {
           const count = () => tr("Ejemplos aprendidos de tu letra: {p0}", { p0: inkMemorySize() });
           setting.setName(tr("Tu letra")).setDesc(tr("Cada s\xEDmbolo que corriges o confirmas en \xABRevisar\xBB al insertar una ecuaci\xF3n ense\xF1a a NoteLens c\xF3mo escribes. Solo se guardan medidas del trazo, en este dispositivo."));
-          const status = setting.descEl.createDiv({ cls: "notelens-settings-status", text: count() });
+          const status = setting.descEl.createDiv({ cls: "notelens-settings-ink-status", text: count() });
           setting.addButton((b3) => b3.setButtonText(tr("Olvidar mi letra")).onClick(() => {
             forgetInk();
             status.setText(count());
           }));
         }
       },
-      heading(tr("Interfaz")),
+      heading(tr("Interfaz"), "ink", "panel-top"),
       {
+        group: "ink",
         name: tr("Mostrar etiquetas r\xE1pidas"),
         desc: tr("La fila de etiquetas (Importante, Duda, Idea clave\u2026) bajo la barra de dibujo."),
         render: (setting) => {
@@ -73549,6 +74102,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ink",
         name: tr("Minimapa visible al abrir"),
         render: (setting) => {
           setting.setName(tr("Minimapa visible al abrir")).addToggle((t3) => t3.setValue(s3.showMinimap).onChange((v3) => {
@@ -73558,6 +74112,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ink",
         name: tr("Interfaz compacta"),
         desc: tr("Botones m\xE1s peque\xF1os y barras m\xE1s estrechas."),
         render: (setting) => {
@@ -73567,8 +74122,9 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
           }));
         }
       },
-      { ...heading(tr("Ayudante Leen")), visible: () => EXPERIMENTAL.assistant },
+      { ...heading(tr("Ayudante Leen"), "ai", "sparkles"), visible: () => EXPERIMENTAL.assistant },
       {
+        group: "ai",
         name: tr("Mostrar a Leen"),
         desc: tr("Abre acciones r\xE1pidas para resumir, crear tareas, ordenar objetos y leer f\xF3rmulas. El chat local es opcional."),
         visible: () => EXPERIMENTAL.assistant,
@@ -73581,17 +74137,21 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ai",
         name: tr("Tama\xF1o de Leen"),
         desc: tr("M\xE1s peque\xF1o estorba menos; m\xE1s grande se toca mejor en una tableta."),
         visible: petShown,
         render: (setting) => {
+          const badge = setting.controlEl.createSpan({ cls: "notelens-slider-badge", text: `${s3.petScale.toFixed(1)}\xD7` });
           setting.setName(tr("Tama\xF1o de Leen")).setDesc(tr("M\xE1s peque\xF1o estorba menos; m\xE1s grande se toca mejor en una tableta.")).addSlider((sl) => sl.setLimits(0.6, 1.6, 0.1).setValue(s3.petScale).onChange((v3) => {
             s3.petScale = v3;
+            badge.setText(`${v3.toFixed(1)}\xD7`);
             save();
           }));
         }
       },
       {
+        group: "ai",
         name: tr("Bocadillos de Leen"),
         desc: tr("El aviso que aparece al pasar el rat\xF3n por encima."),
         visible: petShown,
@@ -73603,6 +74163,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ai",
         name: tr("Devolver a Leen a su sitio"),
         desc: tr("Vuelve a la esquina inferior derecha si lo has arrastrado fuera de la vista."),
         visible: petShown,
@@ -73617,8 +74178,9 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
       },
       // The local model is not the pet's: the translator asks the same server,
       // so these settings stay visible whether or not Leen is on the board.
-      heading(tr("Modelo local")),
+      heading(tr("Modelo local"), "ai", "cpu"),
       {
+        group: "ai",
         name: tr("Servidor"),
         desc: tr("Ollama o LM Studio en tu propio equipo. Si \xABlocalhost\xBB no responde, prueba con 127.0.0.1."),
         before: (containerEl) => {
@@ -73658,6 +74220,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ai",
         name: tr("Modelo preferido"),
         desc: tr("Vac\xEDo = el mejor que quepa en tu memoria.", {}),
         render: (setting) => {
@@ -73668,6 +74231,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ai",
         name: tr("Usar la pizarra como contexto"),
         desc: tr("Marca la casilla del chat desde el principio, para preguntar siempre sobre tus apuntes."),
         render: (setting) => {
@@ -73677,8 +74241,9 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
           }));
         }
       },
-      heading(tr("Traductor")),
+      heading(tr("Traductor"), "ai", "languages"),
       {
+        group: "ai",
         name: tr("Traducir solo en tu ordenador"),
         desc: tr("Desactivado, traduce al instante con servicios gratuitos sin clave ni cuota. Act\xEDvalo para que el texto no salga de tu equipo: traduce el modelo local, que es privado pero tarda bastante m\xE1s."),
         render: (setting) => {
@@ -73689,6 +74254,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ai",
         name: tr("Idioma de la transcripci\xF3n"),
         desc: tr("Idioma que espera el lector de la pizarra al reconocer texto escrito a mano o dentro de im\xE1genes."),
         render: (setting) => {
@@ -73699,6 +74265,7 @@ var NoteLensSettingTab = class extends import_obsidian17.PluginSettingTab {
         }
       },
       {
+        group: "ai",
         name: tr("Traducir de \u2026 a \u2026"),
         desc: tr("Idiomas que usa el bot\xF3n Traducir sobre el texto seleccionado."),
         render: (setting) => {

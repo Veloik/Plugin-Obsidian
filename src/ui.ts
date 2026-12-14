@@ -67,7 +67,7 @@ export function quickTagById(id: string): QuickTag {
 export const PALETTE_COLORS = [
 	"#e5e7eb", "#f8fafc", "#93c5fd", "#38bdf8", "#22d3ee",
 	"#34d399", "#86efac", "#fde047", "#fbbf24", "#fb923c",
-	"#f87171", "#fb7185", "#c084fc", "#a78bfa", "#94a3b8"
+	"#f87171", "#fb7185", "#c084fc", "#a78bfa", "#94a3b8", "#0f172a"
 ];
 
 /**
@@ -126,7 +126,7 @@ const ERASER_SIZES: { label: string; value: number }[] = [
 	{ label: "XL", value: 36 }
 ];
 const TEXT_SIZES = [12, 16, 20, 28, 36, 48];
-const TEXT_COLORS = ["#f8fafc", "#111827", "#38bdf8", "#ef4444", "#22c55e", "#a855f7", "#eab308"];
+const TEXT_COLORS = ["#f8fafc", "#111827", "#38bdf8", "#ef4444", "#22c55e", "#a855f7", "#eab308", "#fb923c"];
 
 const BG_OPTIONS: { id: BackgroundPattern; label: string; icon: string }[] = [
 	{ id: "blank", label: "Liso", icon: "square" },
@@ -370,7 +370,7 @@ export function createToolbar(host: ToolbarHost, container: HTMLElement): void {
 
 	for (const t of tools) {
 		const btn = bar.createEl("button", {
-			cls: `onenote-dock-btn ${host.currentTool === t.id ? "active" : ""}`
+			cls: `onenote-dock-btn ${TOOLS_WITH_PANEL.includes(t.id) ? "has-options" : ""} ${host.currentTool === t.id ? "active" : ""}`
 		});
 		btn.setAttr("data-tool", t.id);
 		if (t.id === "eraser") setEraserIcon(btn, 21);
@@ -430,11 +430,13 @@ export function createToolbar(host: ToolbarHost, container: HTMLElement): void {
 	const colorDot = bar.createDiv({ cls: "onenote-color-dot onenote-current-color" });
 	colorDot.title = tr("Color y opciones del lápiz");
 	const syncDot = () => {
-		colorDot.style.backgroundColor = host.currentTool === "highlighter"
+		const activeHex = host.currentTool === "highlighter"
 			? host.highlighterColorHex
 			: host.currentTool === "text"
 				? host.textColor
 				: host.penColorHex;
+		colorDot.style.backgroundColor = activeHex;
+		bar.style.setProperty("--active-ink", activeHex);
 	};
 	syncDot();
 	colorDot.onclick = () => {
@@ -1030,12 +1032,14 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 	panelClose.setAttr("aria-label", panelClose.title);
 	panelClose.onclick = () => close();
 
-	function createPanelHeader(section: HTMLElement, icon: string, title: string): void {
+	function createPanelHeader(section: HTMLElement, icon: string, title: string): { heading: HTMLElement; iconWrap: HTMLElement; meta: HTMLElement } {
 		const header = section.createDiv({ cls: "notelens-tool-panel-header" });
 		const iconWrap = header.createDiv({ cls: "notelens-tool-panel-icon" });
 		if (icon === "eraser") setEraserIcon(iconWrap, 19);
 		else setIcon(iconWrap, icon);
-		header.createDiv({ cls: "notelens-tool-heading", text: tr(title) });
+		const heading = header.createDiv({ cls: "notelens-tool-heading", text: tr(title) });
+		const meta = header.createSpan({ cls: "notelens-tool-meta" });
+		return { heading, iconWrap, meta };
 	}
 
 	// ============================ SELECT ====================================
@@ -1061,9 +1065,10 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 	// ============================ PEN =======================================
 	const penSection = panel.createDiv({ cls: "notelens-panel-section notelens-panel-pen" });
 
-	createPanelHeader(penSection, "pen-tool", "Bolígrafo");
-	const penHeading = penSection.querySelector(".notelens-tool-heading") as HTMLElement;
-	const penHeadingIcon = penSection.querySelector(".notelens-tool-panel-icon") as HTMLElement;
+	const penHeader = createPanelHeader(penSection, "pen-tool", "Bolígrafo");
+	const penHeading = penHeader.heading;
+	const penHeadingIcon = penHeader.iconWrap;
+	const penMeta = penHeader.meta;
 
 	// Live sample of the current nib, colour and width.
 	const previewWrap = penSection.createDiv({ cls: "notelens-pen-preview" });
@@ -1134,7 +1139,8 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 
 	penSection.createDiv({ cls: "notelens-panel-label", text: tr("Tinta") });
 	const paletteGrid = penSection.createDiv({ cls: "notelens-color-grid" });
-	for (const c of PALETTE_COLORS) addColorSwatch(paletteGrid, c);
+	const penSwatches: [HTMLElement, string][] = [];
+	for (const c of PALETTE_COLORS) penSwatches.push([addColorSwatch(paletteGrid, c), c]);
 
 	const customRow = penSection.createDiv({ cls: "notelens-custom-color" });
 	const customIcon = customRow.createSpan({ cls: "notelens-mode-icon" });
@@ -1145,17 +1151,36 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 	colorInput.value = host.penColorHex;
 	colorInput.onchange = () => { host.setPenColor(colorInput.value); close(); };
 
-	function addColorSwatch(parent: HTMLElement, c: string, onPick = (hex: string) => host.setPenColor(hex)): void {
+	function addColorSwatch(parent: HTMLElement, c: string, onPick = (hex: string) => host.setPenColor(hex)): HTMLElement {
 		const sw = parent.createDiv({ cls: "notelens-color-swatch" });
 		sw.style.backgroundColor = c;
 		sw.title = c;
 		sw.onclick = () => { onPick(c); close(); };
+		return sw;
 	}
 
 	// ============================ HIGHLIGHTER ===============================
 	const highlighterSection = panel.createDiv({ cls: "notelens-panel-section notelens-panel-highlighter" });
 
-	createPanelHeader(highlighterSection, "highlighter", "Resaltador");
+	const hlHeader = createPanelHeader(highlighterSection, "highlighter", "Resaltador");
+	const hlPreview = highlighterSection.createDiv({ cls: "notelens-highlighter-preview" });
+	const hlSampleText = hlPreview.createSpan({ cls: "notelens-hl-preview-text", text: tr("Idea clave") });
+	const hlSvg = hlPreview.createSvg("svg", { cls: "notelens-hl-preview-svg" });
+	hlSvg.setAttr("viewBox", "0 0 260 44");
+	hlSvg.setAttr("preserveAspectRatio", "none");
+	const hlGroup = hlSvg.createSvg("g");
+	hlGroup.setAttr("transform", "translate(10, 0) skewX(-14)");
+	const hlBand = hlGroup.createSvg("path");
+	hlBand.setAttr("d", "M 24 22 L 236 22");
+	hlBand.setAttr("fill", "none");
+	hlBand.setAttr("stroke-linecap", "butt");
+	const refreshHighlighterPreview = () => {
+		hlBand.setAttr("stroke", host.highlighterColorHex);
+		hlBand.setAttr("stroke-opacity", String(host.highlighterIntensity));
+		hlBand.setAttr("stroke-width", String(Math.max(10, Math.min(28, host.highlighterWidth * 0.7))));
+		hlSampleText.setAttr("data-bright", String(host.highlighterIntensity > 0.55));
+	};
+
 	highlighterSection.createDiv({ cls: "notelens-panel-label", text: tr("Trazo ancho") });
 	const highlighterWidthRow = highlighterSection.createDiv({ cls: "notelens-width-presets notelens-marker-widths" });
 	const highlighterDots: [HTMLElement, number][] = [];
@@ -1181,11 +1206,14 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 	highlighterSlider.oninput = () => {
 		host.setStrokeIntensity(parseFloat(highlighterSlider.value));
 		highlighterOpacityValue.setText(`${Math.round(host.highlighterIntensity * 100)}%`);
+		hlHeader.meta.setText(`${host.highlighterWidth} px · ${Math.round(host.highlighterIntensity * 100)}%`);
+		refreshHighlighterPreview();
 	};
 
 	highlighterSection.createDiv({ cls: "notelens-panel-label", text: tr("Color fluorescente") });
 	const highlighterPalette = highlighterSection.createDiv({ cls: "notelens-color-grid" });
-	for (const c of HIGHLIGHTER_COLORS) addColorSwatch(highlighterPalette, c, (hex) => host.setHighlighterColor(hex));
+	const hlSwatches: [HTMLElement, string][] = [];
+	for (const c of HIGHLIGHTER_COLORS) hlSwatches.push([addColorSwatch(highlighterPalette, c, (hex) => host.setHighlighterColor(hex)), c]);
 
 	const highlighterCustomRow = highlighterSection.createDiv({ cls: "notelens-custom-color" });
 	setIcon(highlighterCustomRow.createSpan({ cls: "notelens-mode-icon" }), "pipette");
@@ -1197,7 +1225,7 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 
 	// ============================ ERASER ====================================
 	const eraserSection = panel.createDiv({ cls: "notelens-panel-section notelens-panel-eraser" });
-	createPanelHeader(eraserSection, "eraser", "Goma");
+	const eraserHeader = createPanelHeader(eraserSection, "eraser", "Goma");
 	// A stroke with the eraser sitting on it: the mode decides whether the ink
 	// survives around the disc, which is the whole difference between the two
 	// and is far easier to see than to read.
@@ -1296,11 +1324,12 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 	fontSelect.onchange = () => { host.setTextFont(fontSelect.value as CanvasFont); };
 	textSection.createDiv({ cls: "notelens-panel-label", text: tr("Color de texto") });
 	const textColorRow = textSection.createDiv({ cls: "notelens-color-grid" });
-	for (const c of TEXT_COLORS) addColorSwatch(textColorRow, c, (hex) => host.setTextColor(hex));
+	const textSwatches: [HTMLElement, string][] = [];
+	for (const c of TEXT_COLORS) textSwatches.push([addColorSwatch(textColorRow, c, (hex) => host.setTextColor(hex)), c]);
 
 	// ============================ SHAPES ====================================
 	const shapeSection = panel.createDiv({ cls: "notelens-panel-section notelens-panel-shape" });
-	createPanelHeader(shapeSection, "shapes", "Formas");
+	const shapeHeader = createPanelHeader(shapeSection, "shapes", "Formas");
 	shapeSection.createDiv({ cls: "notelens-panel-label", text: tr("Tipo de forma") });
 	const shapeRow = shapeSection.createDiv({ cls: "notelens-shape-types" });
 	const shapeButtons: [HTMLElement, ShapeKind][] = [];
@@ -1336,7 +1365,8 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 	}
 	shapeSection.createDiv({ cls: "notelens-panel-label", text: tr("Color del contorno") });
 	const shapeColors = shapeSection.createDiv({ cls: "notelens-color-grid" });
-	for (const c of PALETTE_COLORS) addColorSwatch(shapeColors, c);
+	const shapeBorderSwatches: [HTMLElement, string][] = [];
+	for (const c of PALETTE_COLORS) shapeBorderSwatches.push([addColorSwatch(shapeColors, c), c]);
 
 	const fillToggleRow = shapeSection.createEl("label", { cls: "notelens-fill-toggle" });
 	const fillToggle = fillToggleRow.createEl("input");
@@ -1347,7 +1377,8 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 
 	shapeSection.createDiv({ cls: "notelens-panel-label", text: tr("Color del relleno") });
 	const fillColors = shapeSection.createDiv({ cls: "notelens-color-grid notelens-fill-color-grid" });
-	for (const c of PALETTE_COLORS) addColorSwatch(fillColors, c, (hex) => host.setShapeFillColor(hex));
+	const shapeFillSwatches: [HTMLElement, string][] = [];
+	for (const c of PALETTE_COLORS) shapeFillSwatches.push([addColorSwatch(fillColors, c, (hex) => host.setShapeFillColor(hex)), c]);
 
 	shapeSection.createDiv({ cls: "notelens-panel-label", text: tr("Opacidad del relleno") });
 	const fillOpacityRow = shapeSection.createDiv({ cls: "notelens-intensity-row" });
@@ -1399,9 +1430,21 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 		penHeading.setText(tr(nib.label));
 		penHeadingIcon.empty();
 		setIcon(penHeadingIcon, nib.icon);
+		penMeta.setText(`${host.strokeWidth} px`);
+		hlHeader.meta.setText(`${host.highlighterWidth} px · ${Math.round(host.highlighterIntensity * 100)}%`);
+		eraserHeader.meta.setText(`${host.eraserSize} px`);
+		shapeHeader.meta.setText(`${host.strokeWidth} px`);
 		nibHint.setText(tr(nib.hint));
 		for (const [b, id] of nibButtons) b.toggleClass("active", id === host.penStyle);
-		if (!panel.hasClass("hidden")) renderPreview();
+		for (const [sw, hex] of penSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.penColorHex.toLowerCase());
+		for (const [sw, hex] of hlSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.highlighterColorHex.toLowerCase());
+		for (const [sw, hex] of textSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.textColor.toLowerCase());
+		for (const [sw, hex] of shapeBorderSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.penColorHex.toLowerCase());
+		for (const [sw, hex] of shapeFillSwatches) sw.toggleClass("is-selected", hex.toLowerCase() === host.shapeFillColor.toLowerCase());
+		if (!panel.hasClass("hidden")) {
+			renderPreview();
+			refreshHighlighterPreview();
+		}
 		highlighterSlider.value = String(host.highlighterIntensity);
 		highlighterOpacityValue.setText(`${Math.round(host.highlighterIntensity * 100)}%`);
 		highlighterColorInput.value = host.highlighterColorHex;
@@ -1410,7 +1453,10 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 		if (host.recentColors.length === 0) {
 			recentRow.createDiv({ cls: "notelens-recent-empty", text: tr("Sin colores recientes") });
 		} else {
-			for (const c of host.recentColors) addColorSwatch(recentRow, c);
+			for (const c of host.recentColors) {
+				const sw = addColorSwatch(recentRow, c);
+				sw.toggleClass("is-selected", c.toLowerCase() === host.penColorHex.toLowerCase());
+			}
 		}
 	}
 
@@ -1473,7 +1519,10 @@ export function createSettingsPanel(host: ToolbarHost, container: HTMLElement): 
 	shield(panel);
 
 	const header = panel.createDiv({ cls: "notelens-settings-header" });
-	header.createSpan({ text: tr("Formato del fondo") });
+	const headerTitle = header.createDiv({ cls: "notelens-settings-header-title" });
+	const headerIcon = headerTitle.createSpan({ cls: "notelens-settings-header-icon" });
+	setIcon(headerIcon, "sliders-horizontal");
+	headerTitle.createSpan({ text: tr("Formato del fondo") });
 	const closeBtn = header.createEl("button", { cls: "notelens-embed-close" });
 	setIcon(closeBtn, "x");
 	closeBtn.onclick = () => panel.addClass("hidden");
@@ -1499,14 +1548,6 @@ export function createSettingsPanel(host: ToolbarHost, container: HTMLElement): 
 		bgButtons.push([b, opt.id]);
 	}
 
-	// The board panel only styles the page; everything else lives in the plugin's
-	// own settings tab, which is easy to miss.
-	const openSettings = panel.createEl("button", { cls: "notelens-settings-link" });
-	setIcon(openSettings.createSpan(), "settings-2");
-	openSettings.createSpan({ text: tr("Ajustes del plugin") });
-	openSettings.title = tr("Abre los ajustes de NoteLens en Obsidian");
-	openSettings.onclick = () => host.openPluginSettings();
-
 	const marginControl = panel.createEl("label", { cls: "notelens-settings-margin" });
 	const marginIcon = marginControl.createSpan({ cls: "notelens-settings-margin-icon" });
 	setIcon(marginIcon, "separator-vertical");
@@ -1530,15 +1571,10 @@ export function createSettingsPanel(host: ToolbarHost, container: HTMLElement): 
 		syncMarginToggle();
 	};
 	syncMarginToggle();
-	panelHooks(container).__refreshPaperSettings = () => {
-		const current = host.background === "margin" ? "lines" : host.background;
-		for (const [button, pattern] of bgButtons) button.toggleClass("active", pattern === current);
-		syncMarginToggle();
-	};
 
 	// --- Grid size ---
 	panel.createDiv({ cls: "notelens-settings-label", text: tr("Tamaño de cuadrícula") });
-	const gridRow = panel.createDiv({ cls: "notelens-settings-row" });
+	const gridRow = panel.createDiv({ cls: "notelens-settings-row notelens-settings-segmented" });
 	const gridButtons: [HTMLElement, GridSize][] = [];
 	for (const opt of [{ id: "small" as GridSize, label: "Pequeña" }, { id: "medium" as GridSize, label: "Mediana" }, { id: "large" as GridSize, label: "Grande" }]) {
 		const b = gridRow.createEl("button", { cls: "notelens-settings-choice" });
@@ -1554,6 +1590,7 @@ export function createSettingsPanel(host: ToolbarHost, container: HTMLElement): 
 	// --- Line color ---
 	panel.createDiv({ cls: "notelens-settings-label", text: tr("Color de línea") });
 	const lineRow = panel.createDiv({ cls: "notelens-color-grid" });
+	const lineSwatches: [HTMLElement, string][] = [];
 	for (const c of LINE_COLORS) {
 		const sw = lineRow.createDiv({ cls: "notelens-color-swatch" });
 		sw.style.backgroundColor = c;
@@ -1564,11 +1601,13 @@ export function createSettingsPanel(host: ToolbarHost, container: HTMLElement): 
 			lineRow.querySelectorAll(".notelens-color-swatch").forEach(s => s.removeClass("active"));
 			sw.addClass("active");
 		};
+		lineSwatches.push([sw, c]);
 	}
 
 	// --- Page color ---
 	panel.createDiv({ cls: "notelens-settings-label", text: tr("Color de página") });
 	const pageGrid = panel.createDiv({ cls: "notelens-color-grid" });
+	const pageSwatches: [HTMLElement, string][] = [];
 	for (const c of PAGE_COLORS) {
 		const sw = pageGrid.createDiv({ cls: "notelens-color-swatch" });
 		sw.style.backgroundColor = c;
@@ -1579,6 +1618,7 @@ export function createSettingsPanel(host: ToolbarHost, container: HTMLElement): 
 			pageGrid.querySelectorAll(".notelens-color-swatch").forEach(s => s.removeClass("active"));
 			sw.addClass("active");
 		};
+		pageSwatches.push([sw, c]);
 	}
 
 	const customPage = panel.createDiv({ cls: "notelens-custom-color notelens-paper-custom" });
@@ -1594,12 +1634,28 @@ export function createSettingsPanel(host: ToolbarHost, container: HTMLElement): 
 
 	// --- Actions ---
 	panel.createDiv({ cls: "notelens-settings-sep" });
-	const resetBtn = panel.createEl("button", { cls: "notelens-settings-action" });
+	const footer = panel.createDiv({ cls: "notelens-settings-footer" });
+	const resetBtn = footer.createEl("button", { cls: "notelens-settings-action" });
 	setIcon(resetBtn.createSpan(), "maximize");
 	resetBtn.createSpan({ text: tr(" Restablecer vista") });
 	resetBtn.onclick = () => {
 		host.resetView();
 		panel.addClass("hidden");
+	};
+	const openSettings = footer.createEl("button", { cls: "notelens-settings-link" });
+	setIcon(openSettings.createSpan(), "settings-2");
+	openSettings.createSpan({ text: tr("Ajustes del plugin") });
+	openSettings.title = tr("Abre los ajustes de NoteLens en Obsidian");
+	openSettings.onclick = () => { panel.addClass("hidden"); host.openPluginSettings(); };
+
+	panelHooks(container).__refreshPaperSettings = () => {
+		const current = host.background === "margin" ? "lines" : host.background;
+		for (const [button, pattern] of bgButtons) button.toggleClass("active", pattern === current);
+		for (const [button, size] of gridButtons) button.toggleClass("active", size === host.gridSize);
+		for (const [sw, hex] of lineSwatches) sw.toggleClass("active", hex.toLowerCase() === host.lineColor.toLowerCase());
+		for (const [sw, hex] of pageSwatches) sw.toggleClass("active", hex.toLowerCase() === host.backgroundColor.toLowerCase());
+		customPageInput.value = host.backgroundColor;
+		syncMarginToggle();
 	};
 
 	btn.onclick = (e) => {

@@ -735,6 +735,28 @@ function textNodesOf(root: Node): Text[] {
 	return out;
 }
 
+function pruneEmptyInline(container: ParentNode): void {
+	for (const el of Array.from(container.querySelectorAll("b, i, u, span[data-pt], span[data-color], span[data-font], span[data-hl]"))) {
+		if ((el.textContent ?? "").length === 0 && !el.querySelector("br, img")) el.remove();
+	}
+}
+
+function selectBounds(doc: Document, first: Node | null, last: Node | null): void {
+	const selection = doc.defaultView?.getSelection();
+	if (!first || !last || !selection) return;
+	const kept = doc.createRange();
+	let startNode: Node = first;
+	while (startNode.firstChild) startNode = startNode.firstChild;
+	let endNode: Node = last;
+	while (endNode.lastChild) endNode = endNode.lastChild;
+	if (startNode.nodeType === Node.TEXT_NODE) kept.setStart(startNode, 0);
+	else kept.setStartBefore(startNode);
+	if (endNode.nodeType === Node.TEXT_NODE) kept.setEnd(endNode, (endNode.textContent ?? "").length);
+	else kept.setEndAfter(endNode);
+	selection.removeAllRanges();
+	selection.addRange(kept);
+}
+
 /** Bold, italic, underline, size or colour on the selection (or the paragraph). */
 export function formatSelection(session: OfficeSession, root: HTMLElement, op: FormatOp, stored?: Range | null): void {
 	const range = rangeFor(root, stored);
@@ -742,10 +764,43 @@ export function formatSelection(session: OfficeSession, root: HTMLElement, op: F
 	session.checkpoint();
 	const doc = root.ownerDocument;
 	let on = false;
+	let flagHost: HTMLElement | null = null;
 	if (op.kind === "flag") {
 		for (let n: Node | null = range.startContainer; n && n !== root; n = n.parentNode) {
-			if (n.instanceOf(HTMLElement) && n.tagName.toLowerCase() === op.tag) { on = true; break; }
+			if (n.instanceOf(HTMLElement) && n.tagName.toLowerCase() === op.tag) { on = true; flagHost = n; }
 		}
+	}
+	if (op.kind === "flag" && flagHost && flagHost.contains(range.endContainer)) {
+		const afterRange = doc.createRange();
+		afterRange.setStart(range.endContainer, range.endOffset);
+		afterRange.setEnd(flagHost, flagHost.childNodes.length);
+		const afterFrag = afterRange.extractContents();
+
+		const beforeRange = doc.createRange();
+		beforeRange.setStart(flagHost, 0);
+		beforeRange.setEnd(range.startContainer, range.startOffset);
+		const beforeFrag = beforeRange.extractContents();
+
+		pruneEmptyInline(beforeFrag);
+		pruneEmptyInline(flagHost);
+		pruneEmptyInline(afterFrag);
+		for (const el of Array.from(flagHost.querySelectorAll(op.tag))) unwrap(el);
+		const midNodes = Array.from(flagHost.childNodes);
+		if ((beforeFrag.textContent ?? "").length > 0) {
+			const wrapBefore = createEl(op.tag);
+			wrapBefore.appendChild(beforeFrag);
+			flagHost.before(wrapBefore);
+		}
+		for (const node of midNodes) flagHost.before(node);
+		if ((afterFrag.textContent ?? "").length > 0) {
+			const wrapAfter = createEl(op.tag);
+			wrapAfter.appendChild(afterFrag);
+			flagHost.before(wrapAfter);
+		}
+		flagHost.remove();
+		selectBounds(doc, midNodes[0] ?? null, midNodes[midNodes.length - 1] ?? null);
+		root.dispatchEvent(new Event("input", { bubbles: true }));
+		return;
 	}
 	const fragment = range.extractContents();
 	if (op.kind === "flag") {
@@ -776,23 +831,22 @@ export function formatSelection(session: OfficeSession, root: HTMLElement, op: F
 	}
 	const first = fragment.firstChild, last = fragment.lastChild;
 	range.insertNode(fragment);
-	const selection = doc.defaultView?.getSelection();
-	if (first && last && selection) {
-		const kept = doc.createRange();
-		kept.setStartBefore(first);
-		kept.setEndAfter(last);
-		selection.removeAllRanges();
-		selection.addRange(kept);
-	}
+	pruneEmptyInline(root);
+	selectBounds(doc, first, last);
 	root.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 /** What the selection looks like now, for the toolbar to show. */
-export function formatState(session: OfficeSession, root: HTMLElement, stored?: Range | null): { b: boolean; i: boolean; u: boolean; pt: number; color: string; align: Align } {
+export function formatState(session: OfficeSession, root: HTMLElement, stored?: Range | null): { b: boolean; i: boolean; u: boolean; pt: number; color: string; font: string; align: Align } {
 	const selection = root.ownerDocument.defaultView?.getSelection();
-	let anchor: Node | null = selection?.rangeCount && root.contains(selection.anchorNode) ? selection.anchorNode : stored?.startContainer ?? root.firstChild ?? root;
+	const activeRange = selection?.rangeCount && root.contains(selection.anchorNode) ? selection.getRangeAt(0) : stored;
+	let anchor: Node | null = activeRange?.startContainer ?? root.firstChild ?? root;
 	if (anchor && !root.contains(anchor)) anchor = root;
-	const state = { b: false, i: false, u: false, pt: 0, color: "", align: "left" as Align };
+	if (anchor && anchor.nodeType === Node.ELEMENT_NODE && activeRange && anchor === activeRange.startContainer) {
+		anchor = anchor.childNodes[activeRange.startOffset] ?? anchor.childNodes[Math.max(0, activeRange.startOffset - 1)] ?? anchor;
+	}
+	while (anchor && anchor.nodeType === Node.ELEMENT_NODE && anchor.firstChild) anchor = anchor.firstChild;
+	const state = { b: false, i: false, u: false, pt: 0, color: "", font: "", align: "left" as Align };
 	for (let n: Node | null = anchor; n; n = n.parentNode) {
 		if (n.instanceOf(HTMLElement)) {
 			const tag = n.tagName.toLowerCase();
@@ -800,15 +854,21 @@ export function formatState(session: OfficeSession, root: HTMLElement, stored?: 
 			if (tag === "i") state.i = true;
 			if (tag === "u") state.u = true;
 			if (!state.color && n.dataset.color) state.color = n.dataset.color;
+			if (!state.font && n.dataset.font) state.font = n.dataset.font;
 		}
 		if (n === root) break;
 	}
 	const element = anchor?.instanceOf(HTMLElement) ? anchor : anchor?.parentElement ?? root;
-	const px = parseFloat(root.ownerDocument.defaultView?.getComputedStyle(element).fontSize ?? "0");
+	const computed = root.ownerDocument.defaultView?.getComputedStyle(element);
+	const px = parseFloat(computed?.fontSize ?? "0");
 	state.pt = session.kind === "docx"
 		? Math.round(px * 0.75 * 2 * (1 / zoomOf(root))) / 2
 		: Math.round((px / Math.max(1, root.closest<HTMLElement>(".notelens-slide")?.clientWidth ?? 1)) * session.slideW / 12700 * 2) / 2;
-	if (!state.color) state.color = hexOf(root.ownerDocument.defaultView?.getComputedStyle(element).color) ?? "";
+	if (!state.color) state.color = hexOf(computed?.color) ?? "";
+	if (!state.font && computed?.fontFamily) {
+		const first = computed.fontFamily.split(",")[0]?.trim().replace(/^["']|["']$/g, "") ?? "";
+		if (first && !/^(system-ui|sans-serif|serif|monospace|-apple-system)$/i.test(first)) state.font = first;
+	}
 	for (const a of ["center", "right", "justify"] as const) if (root.classList.contains(`is-${a}`)) state.align = a;
 	return state;
 }
@@ -924,6 +984,26 @@ export function setAlignment(session: OfficeSession, el: HTMLElement, align: Ali
 
 export interface ParagraphStyle { id: string; name: string }
 
+const FRIENDLY_STYLES: Record<string, string> = {
+	"normal": "Normal",
+	"heading 1": "Título 1",
+	"heading 2": "Título 2",
+	"heading 3": "Título 3",
+	"heading 4": "Título 4",
+	"title": "Título",
+	"subtitle": "Subtítulo",
+	"quote": "Cita",
+	"list paragraph": "Lista",
+	"listparagraph": "Lista"
+};
+
+export function friendlyStyleName(raw: string): string {
+	const mapped = FRIENDLY_STYLES[raw.trim().toLowerCase()];
+	if (mapped) return tr(mapped);
+	if (raw.length > 1 && raw === raw.toLowerCase()) return raw.charAt(0).toUpperCase() + raw.slice(1);
+	return raw;
+}
+
 /** The paragraph styles a document offers in its style gallery. */
 export function paragraphStyles(session: OfficeSession): ParagraphStyle[] {
 	const out: ParagraphStyle[] = [];
@@ -933,7 +1013,7 @@ export function paragraphStyles(session: OfficeSession): ParagraphStyle[] {
 		const name = wVal(kid(style, W_NS, "name")) ?? id;
 		if (!id || !name) continue;
 		if (!kid(style, W_NS, "qFormat") && !style.hasAttribute("w:default") && wAttr(style, "default") !== "1") continue;
-		out.push({ id, name });
+		out.push({ id, name: friendlyStyleName(name) });
 	}
 	return out;
 }

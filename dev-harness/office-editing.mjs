@@ -214,7 +214,7 @@ const fresh = await page.evaluate(() => ({
 	lists: [...document.querySelectorAll(".notelens-office-ribbon [title=\"Lista con viñetas\"]:disabled, .notelens-office-ribbon [title=\"Lista numerada\"]:disabled")].length
 }));
 ok("un documento de Word nuevo se abre en la pizarra", fresh.kind === "office" && fresh.title === "Documento sin título", JSON.stringify(fresh));
-ok("trae su galería de estilos y listas", /heading 1/.test(fresh.styles) && fresh.lists === 0, fresh.styles);
+ok("trae su galería de estilos y listas", /Título 1|heading 1/i.test(fresh.styles) && fresh.lists === 0, fresh.styles);
 await page.evaluate(() => { window.__view.data.embeds.length = 0; window.__view.renderAll(); });
 await page.evaluate(() => window.__view.insertNewOffice("pptx", "classic"));
 await page.waitForFunction(() => document.querySelector(".notelens-office-page .notelens-slide-para"), { timeout: 8000 });

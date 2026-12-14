@@ -35,8 +35,6 @@ export const DEFAULT_CHART: ChartSpec = {
 	title: "",
 	data: "# Serie A; Serie B\nLunes; 4; 2\nMartes; 6; 3\nMiércoles; 5; 5\nJueves; 8; 4\nViernes; 7; 6",
 	functions: "sin(x)\nx^2/10 - 1",
-	xMin: -10,
-	xMax: 10,
 	showLegend: true,
 	showGrid: true
 };
@@ -75,7 +73,7 @@ export function parseChartData(text: string): Dataset {
 	}
 	const count = Math.max(0, ...rows.map(r => r.values.length));
 	const series = Array.from({ length: count }, (_, i) => ({
-		name: names?.[i] ?? `Serie ${i + 1}`,
+		name: names?.[i] ?? tr("Serie {p0}", { p0: i + 1 }),
 		values: rows.map(r => r.values[i] ?? 0)
 	}));
 	return { labels: rows.map(r => r.label), series };
@@ -110,31 +108,102 @@ function shade(hex: string, amount: number): string {
 	return `rgb(${mix((n >> 16) & 255)}, ${mix((n >> 8) & 255)}, ${mix(n & 255)})`;
 }
 
-const INK = "#e8eefc";
-const MUTED = "#8b9bb4";
 const FONT = "-apple-system, 'Segoe UI', sans-serif";
 const easeOut = (t: number): number => 1 - Math.pow(1 - t, 3);
 
+export interface ChartRenderOptions {
+	showTitle?: boolean;
+	light?: boolean;
+}
+
+interface ChartTheme {
+	bgTop: string;
+	bgBottom: string;
+	ink: string;
+	muted: string;
+	grid: string;
+	axis: string;
+	originAxis: string;
+	label: string;
+	legend: string;
+	dotFill: string;
+	pieLabel: string;
+	pieShadow: string;
+	r2Bg: string;
+	r2Ink: string;
+	emptyBorder: string;
+	glow: boolean;
+}
+
+function chartTheme(light: boolean): ChartTheme {
+	if (light) {
+		return {
+			bgTop: "#ffffff",
+			bgBottom: "#f4f7fb",
+			ink: "#0f172a",
+			muted: "#64748b",
+			grid: "rgba(15, 23, 42, 0.10)",
+			axis: "rgba(15, 23, 42, 0.28)",
+			originAxis: "rgba(15, 23, 42, 0.45)",
+			label: "#334155",
+			legend: "#1e293b",
+			dotFill: "#ffffff",
+			pieLabel: "#ffffff",
+			pieShadow: "rgba(15, 23, 42, 0.16)",
+			r2Bg: "rgba(219, 39, 119, 0.10)",
+			r2Ink: "#be185d",
+			emptyBorder: "rgba(15, 23, 42, 0.22)",
+			glow: false
+		};
+	}
+	return {
+		bgTop: "#131d36",
+		bgBottom: "#0b1222",
+		ink: "#e8eefc",
+		muted: "#8b9bb4",
+		grid: "rgba(148, 163, 184, 0.22)",
+		axis: "rgba(203, 213, 225, 0.4)",
+		originAxis: "rgba(226, 232, 240, 0.55)",
+		label: "#c3cfe6",
+		legend: "#dbe4f5",
+		dotFill: "#0b1222",
+		pieLabel: "#ffffff",
+		pieShadow: "rgba(0, 0, 0, 0.45)",
+		r2Bg: "rgba(244, 114, 182, 0.16)",
+		r2Ink: "#f9a8d4",
+		emptyBorder: "rgba(148, 163, 184, 0.35)",
+		glow: true
+	};
+}
+
 /** Renders the chart at device resolution into the canvas element. `progress` (0 to 1) grows it in. */
-export function drawChart(canvas: HTMLCanvasElement, spec: ChartSpec, cssWidth: number, cssHeight: number, progress = 1): void {
+export function drawChart(
+	canvas: HTMLCanvasElement,
+	spec: ChartSpec,
+	cssWidth: number,
+	cssHeight: number,
+	progress = 1,
+	options?: ChartRenderOptions
+): void {
 	const dpr = Math.min(3, window.devicePixelRatio || 1) * 1.5;
 	canvas.width = Math.max(1, Math.round(cssWidth * dpr));
 	canvas.height = Math.max(1, Math.round(cssHeight * dpr));
 	const ctx = canvas.getContext("2d");
 	if (!ctx) return;
+	const th = chartTheme(!!options?.light);
 	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 	ctx.clearRect(0, 0, cssWidth, cssHeight);
 	const back = ctx.createLinearGradient(0, 0, 0, cssHeight);
-	back.addColorStop(0, "#131d36");
-	back.addColorStop(1, "#0b1222");
+	back.addColorStop(0, th.bgTop);
+	back.addColorStop(1, th.bgBottom);
 	ctx.fillStyle = back;
 	ctx.fillRect(0, 0, cssWidth, cssHeight);
 	ctx.font = `12px ${FONT}`;
 	ctx.textBaseline = "middle";
 
 	let top = 14;
-	if (spec.title) {
-		ctx.fillStyle = INK;
+	if (spec.title && options?.showTitle !== false) {
+		ctx.fillStyle = th.ink;
 		ctx.font = `650 15px ${FONT}`;
 		ctx.textAlign = "center";
 		ctx.fillText(spec.title, cssWidth / 2, 20);
@@ -142,42 +211,57 @@ export function drawChart(canvas: HTMLCanvasElement, spec: ChartSpec, cssWidth: 
 		top = 40;
 	}
 	const p = easeOut(Math.max(0, Math.min(1, progress)));
-	if (spec.type === "pie") { drawPie(ctx, spec, cssWidth, cssHeight, top, p); return; }
-	if (spec.type === "function") { drawFunctions(ctx, spec, cssWidth, cssHeight, top, p); return; }
-	if (spec.type === "scatter") { drawScatter(ctx, spec, cssWidth, cssHeight, top, p); return; }
-	drawSeries(ctx, spec, cssWidth, cssHeight, top, p);
+	if (spec.type === "pie") { drawPie(ctx, spec, cssWidth, cssHeight, top, p, th); return; }
+	if (spec.type === "function") { drawFunctions(ctx, spec, cssWidth, cssHeight, top, p, th); return; }
+	if (spec.type === "scatter") { drawScatter(ctx, spec, cssWidth, cssHeight, top, p, th); return; }
+	drawSeries(ctx, spec, cssWidth, cssHeight, top, p, th);
 }
 
 interface Plot { x0: number; y0: number; x1: number; y1: number; xMin: number; xMax: number; yMin: number; yMax: number }
 
-function frame(ctx: CanvasRenderingContext2D, w: number, h: number, top: number, xMin: number, xMax: number, yMin: number, yMax: number, legendRows: number, xGrid = false): Plot {
+function frame(
+	ctx: CanvasRenderingContext2D,
+	w: number,
+	h: number,
+	top: number,
+	xMin: number,
+	xMax: number,
+	yMin: number,
+	yMax: number,
+	legendRows: number,
+	th: ChartTheme,
+	showGrid: boolean,
+	xGrid = false
+): Plot {
 	const plot: Plot = { x0: 48, y0: top + 10, x1: w - 20, y1: h - 32 - legendRows * 20, xMin, xMax, yMin, yMax };
 	ctx.lineWidth = 1;
 	ctx.setLineDash([2, 5]);
-	ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
-	if (xGrid) {
+	ctx.strokeStyle = th.grid;
+	if (showGrid && xGrid) {
 		const xStep = niceStep(xMax - xMin, 6);
 		for (let v = Math.ceil(xMin / xStep) * xStep; v <= xMax + 1e-9; v += xStep) {
 			const x = plot.x0 + (v - xMin) / (xMax - xMin) * (plot.x1 - plot.x0);
 			ctx.beginPath(); ctx.moveTo(x, plot.y0); ctx.lineTo(x, plot.y1); ctx.stroke();
 		}
 	}
-	ctx.fillStyle = MUTED;
+	ctx.fillStyle = th.muted;
 	ctx.textAlign = "right";
 	const yStep = niceStep(yMax - yMin, 5);
 	for (let v = Math.ceil(yMin / yStep) * yStep; v <= yMax + 1e-9; v += yStep) {
 		const y = plot.y1 - (v - yMin) / (yMax - yMin) * (plot.y1 - plot.y0);
-		ctx.beginPath(); ctx.moveTo(plot.x0, y); ctx.lineTo(plot.x1, y); ctx.stroke();
+		if (showGrid) {
+			ctx.beginPath(); ctx.moveTo(plot.x0, y); ctx.lineTo(plot.x1, y); ctx.stroke();
+		}
 		ctx.fillText(formatTick(v), plot.x0 - 8, y);
 	}
 	ctx.setLineDash([]);
-	ctx.strokeStyle = "rgba(203, 213, 225, 0.4)";
+	ctx.strokeStyle = th.axis;
 	ctx.beginPath(); ctx.moveTo(plot.x0, plot.y1); ctx.lineTo(plot.x1, plot.y1); ctx.stroke();
 	return plot;
 }
 
 /** One round swatch and a name per series, wrapping onto new rows. */
-function legend(ctx: CanvasRenderingContext2D, names: string[], w: number, h: number): void {
+function legend(ctx: CanvasRenderingContext2D, names: string[], w: number, h: number, th: ChartTheme): void {
 	ctx.textAlign = "left";
 	ctx.font = `12px ${FONT}`;
 	let x = 48;
@@ -187,7 +271,7 @@ function legend(ctx: CanvasRenderingContext2D, names: string[], w: number, h: nu
 		if (x + width > w - 8) { x = 48; y -= 20; }
 		ctx.fillStyle = PALETTE[i % PALETTE.length];
 		ctx.beginPath(); ctx.arc(x + 5, y, 5, 0, Math.PI * 2); ctx.fill();
-		ctx.fillStyle = "#dbe4f5";
+		ctx.fillStyle = th.legend;
 		ctx.fillText(names[i], x + 16, y);
 		x += width + 10;
 	}
@@ -206,9 +290,9 @@ function smoothPath(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }
 	}
 }
 
-function drawSeries(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: number, top: number, progress: number): void {
+function drawSeries(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: number, top: number, progress: number, th: ChartTheme): void {
 	const data = parseChartData(spec.data);
-	if (!data.labels.length || !data.series.length) { empty(ctx, w, h, "Escribe filas como «Lunes; 4; 2»"); return; }
+	if (!data.labels.length || !data.series.length) { empty(ctx, w, h, tr("Escribe filas como «Lunes; 4; 2»"), th); return; }
 	const all = data.series.flatMap(s => s.values);
 	let yMin = Math.min(0, ...all);
 	let yMax = Math.max(0, ...all);
@@ -217,12 +301,12 @@ function drawSeries(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h
 	yMin = spec.yMin ?? (yMin < 0 ? yMin - pad : yMin);
 	yMax = spec.yMax ?? yMax + pad;
 	const showLegend = spec.showLegend !== false && data.series.length > 1;
-	const plot = frame(ctx, w, h, top, 0, data.labels.length, yMin, yMax, showLegend ? 1 : 0);
+	const plot = frame(ctx, w, h, top, 0, data.labels.length, yMin, yMax, showLegend ? 1 : 0, th, spec.showGrid !== false);
 	const slot = (plot.x1 - plot.x0) / data.labels.length;
 	const yOf = (v: number) => plot.y1 - (v - yMin) / (yMax - yMin) * (plot.y1 - plot.y0);
 	const zero = yOf(Math.max(yMin, Math.min(yMax, 0)));
 
-	ctx.fillStyle = "#c3cfe6";
+	ctx.fillStyle = th.label;
 	ctx.textAlign = "center";
 	data.labels.forEach((label, i) => ctx.fillText(label.length > 12 ? label.slice(0, 11) + "…" : label, plot.x0 + slot * (i + 0.5), plot.y1 + 14));
 
@@ -246,7 +330,7 @@ function drawSeries(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h
 				ctx.roundRect(x, Math.min(y, zero), Math.max(1, bar - 2), height, v >= 0 ? [radius, radius, 0, 0] : [0, 0, radius, radius]);
 				ctx.fill();
 				if (labelled && progress > 0.75) {
-					ctx.fillStyle = INK;
+					ctx.fillStyle = th.ink;
 					ctx.font = `600 11px ${FONT}`;
 					ctx.textAlign = "center";
 					ctx.fillText(formatTick(v), x + (bar - 2) / 2, v >= 0 ? y - 8 : y + height + 9);
@@ -280,34 +364,37 @@ function drawSeries(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h
 			ctx.lineWidth = 2.8;
 			ctx.lineJoin = "round";
 			ctx.lineCap = "round";
-			ctx.shadowColor = color;
-			ctx.shadowBlur = 8;
+			if (th.glow) { ctx.shadowColor = color; ctx.shadowBlur = 8; }
 			ctx.stroke();
 			ctx.shadowBlur = 0;
 			if (slot > 22 || pts.length <= 12) {
 				for (const pt of pts) {
 					ctx.beginPath(); ctx.arc(pt.x, pt.y, 4.6, 0, Math.PI * 2);
-					ctx.fillStyle = "#0b1222"; ctx.fill();
+					ctx.fillStyle = th.dotFill; ctx.fill();
 					ctx.lineWidth = 2.4; ctx.strokeStyle = color; ctx.stroke();
 				}
 			}
 		});
 		ctx.restore();
 	}
-	if (showLegend) legend(ctx, data.series.map(s => s.name), w, h);
+	if (showLegend) legend(ctx, data.series.map(s => s.name), w, h, th);
 }
 
-function drawScatter(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: number, top: number, progress: number): void {
+function drawScatter(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: number, top: number, progress: number, th: ChartTheme): void {
 	const points = spec.data.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("#")).map(l => {
 		const parts = l.split(/[;\t]|,(?=\s*-?\d)/).map(toNumber);
 		return parts.length >= 2 && parts.slice(0, 2).every(Number.isFinite) ? { x: parts[0], y: parts[1] } : null;
 	}).filter((p): p is { x: number; y: number } => !!p);
-	if (!points.length) { empty(ctx, w, h, "Escribe pares «x; y» en cada línea"); return; }
+	if (!points.length) { empty(ctx, w, h, tr("Escribe pares «x; y» en cada línea"), th); return; }
 	const xs = points.map(p => p.x), ys = points.map(p => p.y);
-	const xMin = spec.xMin ?? Math.min(...xs), xMax = spec.xMax ?? Math.max(...xs);
-	const yMin = spec.yMin ?? Math.min(...ys), yMax = spec.yMax ?? Math.max(...ys);
-	const plot = frame(ctx, w, h, top, xMin, xMax === xMin ? xMin + 1 : xMax, yMin, yMax === yMin ? yMin + 1 : yMax, 0, true);
-	xAxisTicks(ctx, plot);
+	const rawXMin = Math.min(...xs), rawXMax = Math.max(...xs);
+	const rawYMin = Math.min(...ys), rawYMax = Math.max(...ys);
+	const xPad = (rawXMax - rawXMin || 1) * 0.07;
+	const yPad = (rawYMax - rawYMin || 1) * 0.07;
+	const xMin = spec.xMin ?? (rawXMin - xPad), xMax = spec.xMax ?? (rawXMax + xPad);
+	const yMin = spec.yMin ?? (rawYMin - yPad), yMax = spec.yMax ?? (rawYMax + yPad);
+	const plot = frame(ctx, w, h, top, xMin, xMax === xMin ? xMin + 1 : xMax, yMin, yMax === yMin ? yMin + 1 : yMax, 0, th, spec.showGrid !== false, true);
+	xAxisTicks(ctx, plot, th);
 	const xOf = (x: number) => plot.x0 + (x - plot.xMin) / (plot.xMax - plot.xMin) * (plot.x1 - plot.x0);
 	const yOf = (y: number) => plot.y1 - (y - plot.yMin) / (plot.yMax - plot.yMin) * (plot.y1 - plot.y0);
 	// The straight line that fits the points best, and how well it fits.
@@ -330,27 +417,31 @@ function drawScatter(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, 
 				const label = `R² = ${r2.toFixed(2)}`;
 				ctx.font = `600 11px ${FONT}`;
 				const width = ctx.measureText(label).width + 16;
-				ctx.fillStyle = "rgba(244, 114, 182, 0.16)";
+				ctx.fillStyle = th.r2Bg;
 				ctx.beginPath(); ctx.roundRect(plot.x1 - width, plot.y0, width, 20, 10); ctx.fill();
-				ctx.fillStyle = "#f9a8d4";
+				ctx.fillStyle = th.r2Ink;
 				ctx.textAlign = "center";
 				ctx.fillText(label, plot.x1 - width / 2, plot.y0 + 10);
 				ctx.font = `12px ${FONT}`;
 			}
 		}
 	}
-	ctx.shadowColor = PALETTE[0];
-	ctx.shadowBlur = 10;
+	ctx.save();
+	ctx.beginPath();
+	ctx.rect(plot.x0 - 6, plot.y0 - 6, (plot.x1 - plot.x0) + 12, (plot.y1 - plot.y0) + 12);
+	ctx.clip();
+	if (th.glow) { ctx.shadowColor = PALETTE[0]; ctx.shadowBlur = 10; }
 	points.forEach((p, i) => {
 		const reveal = Math.max(0, Math.min(1, progress * 1.4 - (i / points.length) * 0.4));
 		ctx.fillStyle = "rgba(91, 141, 239, 0.9)";
 		ctx.beginPath(); ctx.arc(xOf(p.x), yOf(p.y), 5 * reveal, 0, Math.PI * 2); ctx.fill();
 	});
 	ctx.shadowBlur = 0;
+	ctx.restore();
 }
 
-function xAxisTicks(ctx: CanvasRenderingContext2D, plot: Plot): void {
-	ctx.fillStyle = MUTED;
+function xAxisTicks(ctx: CanvasRenderingContext2D, plot: Plot, th: ChartTheme): void {
+	ctx.fillStyle = th.muted;
 	ctx.textAlign = "center";
 	const step = niceStep(plot.xMax - plot.xMin, 6);
 	for (let v = Math.ceil(plot.xMin / step) * step; v <= plot.xMax + 1e-9; v += step) {
@@ -359,9 +450,9 @@ function xAxisTicks(ctx: CanvasRenderingContext2D, plot: Plot): void {
 	}
 }
 
-function drawFunctions(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: number, top: number, progress: number): void {
+function drawFunctions(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: number, top: number, progress: number, th: ChartTheme): void {
 	const expressions = (spec.functions ?? "").split(/\r?\n/).map(l => l.trim().replace(/^y\s*=\s*/i, "")).filter(Boolean);
-	if (!expressions.length) { empty(ctx, w, h, "Escribe una función por línea, p. ej. sin(x)"); return; }
+	if (!expressions.length) { empty(ctx, w, h, tr("Escribe una función por línea, p. ej. sin(x)"), th); return; }
 	const xMin = spec.xMin ?? -10;
 	const xMax = spec.xMax ?? 10;
 	const samples = 400;
@@ -387,12 +478,12 @@ function drawFunctions(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number
 		yMin -= pad; yMax += pad;
 	}
 	if (yMax === yMin) yMax = yMin + 1;
-	const plot = frame(ctx, w, h, top, xMin, xMax, yMin, yMax, expressions.length > 1 ? 1 : 0, true);
-	xAxisTicks(ctx, plot);
+	const plot = frame(ctx, w, h, top, xMin, xMax, yMin, yMax, expressions.length > 1 ? 1 : 0, th, spec.showGrid !== false, true);
+	xAxisTicks(ctx, plot, th);
 	const xOf = (x: number) => plot.x0 + (x - xMin) / (xMax - xMin) * (plot.x1 - plot.x0);
 	const yOf = (y: number) => plot.y1 - (y - yMin) / (yMax - yMin) * (plot.y1 - plot.y0);
 	// Axes through the origin when it is in view.
-	ctx.strokeStyle = "rgba(226, 232, 240, 0.55)";
+	ctx.strokeStyle = th.originAxis;
 	ctx.lineWidth = 1.2;
 	if (yMin < 0 && yMax > 0) { ctx.beginPath(); ctx.moveTo(plot.x0, yOf(0)); ctx.lineTo(plot.x1, yOf(0)); ctx.stroke(); }
 	if (xMin < 0 && xMax > 0) { ctx.beginPath(); ctx.moveTo(xOf(0), plot.y0); ctx.lineTo(xOf(0), plot.y1); ctx.stroke(); }
@@ -403,8 +494,7 @@ function drawFunctions(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number
 		ctx.strokeStyle = color;
 		ctx.lineWidth = 2.6;
 		ctx.lineJoin = "round";
-		ctx.shadowColor = color;
-		ctx.shadowBlur = 8;
+		if (th.glow) { ctx.shadowColor = color; ctx.shadowBlur = 8; }
 		ctx.beginPath();
 		let pen = false;
 		pts.forEach((y, i) => {
@@ -416,22 +506,22 @@ function drawFunctions(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number
 	});
 	ctx.shadowBlur = 0;
 	ctx.restore();
-	if (expressions.length > 1) legend(ctx, expressions.map(e => `y = ${e}`), w, h);
+	if (expressions.length > 1) legend(ctx, expressions.map(e => `y = ${e}`), w, h, th);
 }
 
 /** A ring with the total in its middle and every share named beside it. */
-function drawPie(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: number, top: number, progress: number): void {
+function drawPie(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: number, top: number, progress: number, th: ChartTheme): void {
 	const data = parseChartData(spec.data);
 	const values = data.labels.map((label, i) => ({ label, value: Math.max(0, data.series[0]?.values[i] ?? 0) })).filter(v => v.value > 0);
 	const total = values.reduce((n, v) => n + v.value, 0);
-	if (!total) { empty(ctx, w, h, "Escribe filas como «Teoría; 40»"); return; }
+	if (!total) { empty(ctx, w, h, tr("Escribe filas como «Teoría; 40»"), th); return; }
 	const cx = w * 0.34;
 	const cy = top + (h - top) / 2;
 	const r = Math.min(w * 0.28, (h - top) / 2 - 12);
 	const inner = r * 0.56;
 	const gap = values.length > 1 ? 0.03 : 0;
 	let angle = -Math.PI / 2;
-	ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+	ctx.shadowColor = th.pieShadow;
 	ctx.shadowBlur = 14;
 	ctx.shadowOffsetY = 4;
 	values.forEach((v, i) => {
@@ -459,18 +549,18 @@ function drawPie(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: n
 		const sweep = v.value / total * Math.PI * 2 * progress;
 		if (sweep > 0.3 && progress > 0.6) {
 			const mid = angle + sweep / 2, mid_r = (r + inner) / 2;
-			ctx.fillStyle = "#ffffff";
+			ctx.fillStyle = th.pieLabel;
 			ctx.font = `700 11.5px ${FONT}`;
 			ctx.fillText(`${Math.round(v.value / total * 100)}%`, cx + Math.cos(mid) * mid_r, cy + Math.sin(mid) * mid_r);
 		}
 		angle += sweep;
 	});
-	ctx.fillStyle = INK;
+	ctx.fillStyle = th.ink;
 	ctx.font = `700 ${Math.max(14, Math.round(inner * 0.5))}px ${FONT}`;
 	ctx.fillText(formatTick(total * progress), cx, cy - 6);
-	ctx.fillStyle = MUTED;
+	ctx.fillStyle = th.muted;
 	ctx.font = `11px ${FONT}`;
-	ctx.fillText("total", cx, cy + Math.max(10, inner * 0.3));
+	ctx.fillText(tr("total"), cx, cy + Math.max(10, inner * 0.3));
 	ctx.font = `12px ${FONT}`;
 	ctx.textAlign = "left";
 	let y = top + 18;
@@ -478,20 +568,20 @@ function drawPie(ctx: CanvasRenderingContext2D, spec: ChartSpec, w: number, h: n
 		if (y > h - 8) return;
 		ctx.fillStyle = PALETTE[i % PALETTE.length];
 		ctx.beginPath(); ctx.arc(w * 0.7 + 5, y, 5, 0, Math.PI * 2); ctx.fill();
-		ctx.fillStyle = "#dbe4f5";
+		ctx.fillStyle = th.legend;
 		ctx.fillText(v.label, w * 0.7 + 16, y);
-		ctx.fillStyle = MUTED;
+		ctx.fillStyle = th.muted;
 		ctx.fillText(`${formatTick(v.value)} · ${Math.round(v.value / total * 100)}%`, w * 0.7 + 16 + ctx.measureText(v.label).width + 8, y);
 		y += 20;
 	});
 }
 
-function empty(ctx: CanvasRenderingContext2D, w: number, h: number, message: string): void {
-	ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+function empty(ctx: CanvasRenderingContext2D, w: number, h: number, message: string, th: ChartTheme): void {
+	ctx.strokeStyle = th.emptyBorder;
 	ctx.setLineDash([6, 5]);
 	ctx.beginPath(); ctx.roundRect(24, 24, w - 48, h - 48, 12); ctx.stroke();
 	ctx.setLineDash([]);
-	ctx.fillStyle = MUTED;
+	ctx.fillStyle = th.muted;
 	ctx.textAlign = "center";
 	ctx.fillText(message, w / 2, h / 2);
 }
@@ -527,7 +617,7 @@ export class ChartEditorModal extends Modal {
 		};
 
 		new Setting(contentEl).setName(tr("Tipo")).addDropdown(d => {
-			for (const [id, label] of CHART_TYPES) d.addOption(id, label);
+			for (const [id, label] of CHART_TYPES) d.addOption(id, tr(label));
 			d.setValue(this.spec.type).onChange(v => { this.spec.type = v as ChartType; syncVisibility(); redraw(); });
 		});
 		new Setting(contentEl).setName(tr("Título")).addText(t => t.setValue(this.spec.title ?? "").onChange(v => { this.spec.title = v; redraw(); }));
@@ -556,9 +646,10 @@ export class ChartEditorModal extends Modal {
 			});
 			t.inputEl.setCssStyles({ width: "80px" });
 		});
-		numberField(numberField(new Setting(contentEl).setName(tr("Rango x (funciones y dispersión)")), "xMin", "mín"), "xMax", "máx");
-		numberField(numberField(new Setting(contentEl).setName(tr("Rango y (vacío = automático)")), "yMin", "mín"), "yMax", "máx");
+		numberField(numberField(new Setting(contentEl).setName(tr("Rango x (funciones y dispersión)")), "xMin", tr("mín")), "xMax", tr("máx"));
+		numberField(numberField(new Setting(contentEl).setName(tr("Rango y (vacío = automático)")), "yMin", tr("mín")), "yMax", tr("máx"));
 		new Setting(contentEl).setName(tr("Leyenda")).addToggle(t => t.setValue(this.spec.showLegend !== false).onChange(v => { this.spec.showLegend = v; redraw(); }));
+		new Setting(contentEl).setName(tr("Cuadrícula")).addToggle(t => t.setValue(this.spec.showGrid !== false).onChange(v => { this.spec.showGrid = v; redraw(); }));
 
 		new Setting(contentEl)
 			.addButton(b => b.setButtonText(tr("Guardar en la pizarra")).setCta().onClick(() => { this.close(); this.onSave({ ...this.spec }); }))
@@ -581,6 +672,7 @@ export interface ChartHost {
 	onEmbedDeleted(embed: Embed): void;
 	selectEmbed(embed: Embed): void;
 	editChart(embed: Embed): void;
+	registerCleanup?(fn: () => void): void;
 }
 
 export function mountChartFrame(host: ChartHost, layer: HTMLElement, embed: Embed): HTMLElement {
@@ -593,43 +685,54 @@ export function mountChartFrame(host: ChartHost, layer: HTMLElement, embed: Embe
 	frame.style.height = `${embed.h}px`;
 	frame.style.transform = embed.rotation ? `rotate(${embed.rotation}deg)` : "";
 
+	const fallbackTitle = CHART_TYPES.find(([id]) => id === spec.type)?.[1];
 	const header = frame.createDiv({ cls: "notelens-embed-header" });
 	setIcon(header.createSpan({ cls: "notelens-embed-icon" }), spec.type === "function" ? "function-square" : spec.type === "pie" ? "pie-chart" : spec.type === "line" || spec.type === "area" ? "line-chart" : "bar-chart-3");
-	header.createSpan({ cls: "notelens-embed-title", text: spec.title || CHART_TYPES.find(([id]) => id === spec.type)?.[1] || tr("Gráfico") });
+	header.createSpan({ cls: "notelens-embed-title", text: spec.title || (fallbackTitle ? tr(fallbackTitle) : tr("Gráfico")) });
 	const edit = header.createEl("button", { cls: "notelens-embed-open" });
 	setIcon(edit, "pencil");
 	edit.title = tr("Editar datos del gráfico");
+	edit.addEventListener("pointerdown", (e) => e.stopPropagation());
 	edit.onclick = (e) => { e.stopPropagation(); host.editChart(embed); };
 	const remove = header.createEl("button", { cls: "notelens-embed-close notelens-object-close" });
 	setIcon(remove, "x");
 	remove.title = tr("Eliminar gráfico");
 	remove.setAttr("aria-label", tr("Eliminar gráfico"));
 	remove.addEventListener("pointerdown", (e) => e.stopPropagation());
-	remove.onclick = (e) => { e.stopPropagation(); frame.remove(); host.onEmbedDeleted(embed); };
 
 	const body = frame.createDiv({ cls: "notelens-embed-body notelens-chart-body" });
 	const canvas = body.createEl("canvas", { cls: "notelens-chart-canvas" });
 	const size = () => ({ w: Math.max(120, frame.clientWidth || embed.w), h: Math.max(80, (frame.clientHeight || embed.h) - 32) });
+	const isLight = () => frame.closest(".onenote-workspace")?.getAttribute("data-bg-tone") === "light";
+	const paint = (t = 1) => drawChart(canvas, spec, size().w, size().h, t, { showTitle: false, light: isLight() });
 	// The chart grows in the first time it is drawn, unless the person asked for less motion.
 	let growing = false;
 	const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-	if (still) drawChart(canvas, spec, size().w, size().h);
+	if (still) paint(1);
 	else {
 		growing = true;
 		const start = performance.now();
 		const step = (now: number) => {
 			const t = Math.min(1, (now - start) / 700);
-			drawChart(canvas, spec, size().w, size().h, t);
+			paint(t);
 			if (t < 1 && frame.isConnected) window.requestAnimationFrame(step); else growing = false;
 		};
 		window.requestAnimationFrame(step);
 	}
-	// Repaint crisply after the selection resizer changes the frame.
+	// Repaint crisply after the selection resizer changes the frame or when paper tone flips.
 	const observer = new ResizeObserver(() => {
 		if (!frame.isConnected) { observer.disconnect(); return; }
-		if (!growing) drawChart(canvas, spec, size().w, size().h);
+		if (!growing) paint(1);
 	});
 	observer.observe(frame);
+	const onThemeChange = () => { if (frame.isConnected && !growing) paint(1); };
+	frame.addEventListener("notelens-theme-change", onThemeChange);
+	const cleanup = () => {
+		observer.disconnect();
+		frame.removeEventListener("notelens-theme-change", onThemeChange);
+	};
+	host.registerCleanup?.(cleanup);
+	remove.onclick = (e) => { e.stopPropagation(); cleanup(); frame.remove(); host.onEmbedDeleted(embed); };
 
 	frame.addEventListener("pointerdown", (e) => host.startEmbedDrag(e, frame, embed));
 	frame.addEventListener("dblclick", (e) => { e.stopPropagation(); host.editChart(embed); });

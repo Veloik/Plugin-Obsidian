@@ -5,10 +5,9 @@ Lienzo infinito para Obsidian, pensado para tomar apuntes con lápiz.
 
 **[English](#english) · [Español](#español)**
 
-[![NoteLens in 87 seconds / NoteLens en 87 segundos](assets/notelens-promo.jpg)](assets/notelens-promo.mp4)
+[![NoteLens in 93 seconds / NoteLens en 93 segundos](assets/notelens-promo.jpg)](assets/notelens-promo.mp4)
 
-*Recorded from the plugin itself: handwriting to text and to LaTeX, draw-and-hold shapes, tables,
-revision cards, handwriting search and ink replay. Grabado con el propio plugin.*
+*Recorded from the plugin itself: floating tool popovers, handwriting to text and to LaTeX, draw-and-hold shapes, tables, embedded Word documents, charts, live Settings Studio, revision cards, handwriting search and ink replay. Grabado con el propio plugin.*
 
 ---
 
@@ -95,6 +94,22 @@ rendered lazily, which is the one for filling in exercises with the stylus on to
 Videos from YouTube, TikTok, Instagram, X, Vimeo, Dailymotion, Streamable, Loom and Facebook
 embed as frames, as do local files. Every frame can be dragged and resized, and remembers
 where it was and on which page.
+
+### Word & PowerPoint
+
+`.docx` documents and `.pptx` presentations open both directly on the board and in dedicated
+vault tabs. Edit Word pages with friendly heading styles, lists, tables, images, links,
+Ctrl+B/I/U shortcuts and inline formatting; edit PowerPoint slides with layouts, object handles,
+speaker notes, transitions and presentation mode. Changes save cleanly back to the native Office
+files in your vault.
+
+### Charts & Workspace Polish
+
+Insert bar, line, area, pie, scatter and mathematical function plots — or turn a board table
+into a chart with one click. Charts automatically adapt their palette when switching between
+dark chalkboard and light paper via the in-board background panel. The floating toolbars,
+live pen/highlighter/eraser previews, and Obsidian's Settings Studio (with category tabs and a
+live mini-board preview) keep every adjustment visual and immediate.
 
 ### The notebook
 
@@ -315,6 +330,23 @@ lápiz.
 Los vídeos de YouTube, TikTok, Instagram, X, Vimeo, Dailymotion, Streamable, Loom y Facebook
 se incrustan como marcos, igual que los archivos locales. Todos se arrastran y redimensionan,
 y recuerdan dónde estaban y en qué página.
+
+### Word y PowerPoint
+
+Los documentos `.docx` y presentaciones `.pptx` se abren tanto integrados sobre la pizarra
+como en pestañas propias de la bóveda. Edita páginas de Word con estilos de título, listas,
+tablas, imágenes, enlaces y atajos Ctrl+B/I/U, o diapositivas de PowerPoint con diseños, asas
+de edición, notas del orador, transiciones y modo presentación. Los cambios se guardan en los
+archivos originales dentro de tu bóveda.
+
+### Gráficas y diseño renovado
+
+Inserta gráficas de barras, líneas, áreas, circular, dispersión y funciones matemáticas — o
+convierte una tabla de la pizarra en gráfica al instante. Las gráficas adaptan su paleta al
+instante entre papel oscuro y papel claro desde el panel rápido de fondo. Las barras flotantes,
+los paneles con vista previa en vivo para bolígrafo, subrayador y goma, y el nuevo estudio de
+Ajustes de NoteLens (con filtros por categoría y vista previa interactiva) hacen cada cambio
+inmediato y visual.
 
 ### La libreta
 

@@ -952,12 +952,13 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	private updateBackground(): void {
 		const ws = this.workspaceEl;
 		ws.setAttr("data-bg", this.data.background);
-		ws.setAttr("data-bg-tone", isLightColor(this.data.backgroundColor) ? "light" : "dark");
+		const light = isLightColor(this.data.backgroundColor);
+		ws.setAttr("data-bg-tone", light ? "light" : "dark");
 		ws.style.backgroundColor = this.data.backgroundColor || DEFAULT_BG_COLOR;
 
-		const tone = isLightColor(this.data.backgroundColor) ? 0.2 : 0.22;
+		const tone = light ? 0.2 : 0.22;
 		const line = hexToRgba(this.data.lineColor || DEFAULT_LINE_COLOR, tone);
-		const glow = isLightColor(this.data.backgroundColor)
+		const glow = light
 			? "linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0))"
 			: "linear-gradient(180deg, rgba(255, 255, 255, 0.018), rgba(255, 255, 255, 0))";
 		switch (this.data.background) {
@@ -979,6 +980,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.updateMarginLine();
 		this.updateBackgroundPosition();
 		this.applyContrastDefaults();
+		ws.querySelectorAll<HTMLElement>(".notelens-chart-frame").forEach(frame => frame.dispatchEvent(new CustomEvent("notelens-theme-change")));
 	}
 
 	/** Default ink and text were light-on-dark; on a light page they vanished. */

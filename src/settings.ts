@@ -1,10 +1,12 @@
-import { requestUrl, Notice, App, PluginSettingTab, Setting, SettingDefinitionItem } from "obsidian";
+import { requestUrl, Notice, App, PluginSettingTab, Setting, SettingDefinitionItem, setIcon } from "obsidian";
 import type OneNotePlugin from "./main";
 import { BackgroundPattern, CanvasFont, DEFAULT_BG_COLOR, DEFAULT_LINE_COLOR, GridSize, PenStyle } from "./types";
 import { LocaleSetting, setLocale, tr } from "./i18n";
 import { detectMemoryGb, rankModels, recommendedVisionModel } from "./assistant";
 import { EXPERIMENTAL } from "./features";
 import { forgetInk, inkMemorySize } from "./ink-memory";
+import { hexToRgba, isLightColor } from "./tools";
+import { fontStack } from "./fonts";
 
 /** User preferences: defaults for new boards plus behaviour switches. */
 export interface NoteLensSettings {
@@ -189,24 +191,40 @@ declare const __NOTELENS_BUILD__: string;
 /** Release version injected by esbuild; "desconocida" when running from source. */
 const NOTELENS_BUILD = typeof __NOTELENS_BUILD__ === "string" ? __NOTELENS_BUILD__ : "desconocida";
 
+type SettingGroup = "general" | "board" | "tools" | "ink" | "ai";
+type SettingsFilter = "all" | "board" | "tools" | "ink" | "ai";
+
 /** One row of the settings tab: what it is called, when it shows, how it draws. */
 interface SettingItem {
 	name: string;
 	desc?: string;
 	searchable?: boolean;
 	visible?: () => boolean;
+	group: SettingGroup;
+	icon?: string;
+	isHeading?: boolean;
 	/** Loose DOM that belongs above the row, outside any setting. */
 	before?: (containerEl: HTMLElement) => void;
 	render: (setting: Setting) => void;
 }
 
 export class NoteLensSettingTab extends PluginSettingTab {
+	private activeFilter: SettingsFilter = "all";
+	private resetTimer: number | null = null;
+
 	constructor(app: App, private plugin: OneNotePlugin) {
 		super(app, plugin);
 	}
 
 	override display(): void {
 		this.renderTab();
+	}
+
+	override hide(): void {
+		if (this.resetTimer !== null) {
+			window.clearTimeout(this.resetTimer);
+			this.resetTimer = null;
+		}
 	}
 
 	/**
@@ -227,27 +245,180 @@ export class NoteLensSettingTab extends PluginSettingTab {
 	 */
 	private renderTab(): void {
 		const { containerEl } = this;
+		if (this.resetTimer !== null) {
+			window.clearTimeout(this.resetTimer);
+			this.resetTimer = null;
+		}
 		containerEl.empty();
+		containerEl.addClass("notelens-settings-tab");
 
-		// If this line is older than your last build, Obsidian is still running
-		// the previous copy: disable and re-enable the plugin to load the new one.
-		const stamp = containerEl.createDiv({ cls: "setting-item-description notelens-build-stamp" });
+		// Hero header with quick build stamp and two-click reset to defaults.
+		const hero = containerEl.createDiv({ cls: "notelens-settings-hero" });
+		const heroMain = hero.createDiv({ cls: "notelens-settings-hero-main" });
+		const heroBadge = heroMain.createDiv({ cls: "notelens-settings-hero-badge" });
+		setIcon(heroBadge, "pen-tool");
+		const heroCopy = heroMain.createDiv({ cls: "notelens-settings-hero-copy" });
+		const titleRow = heroCopy.createDiv({ cls: "notelens-settings-hero-title-row" });
+		titleRow.createSpan({ cls: "notelens-settings-hero-title", text: "NoteLens" });
+		titleRow.createSpan({ cls: "notelens-settings-version-pill", text: `v${NOTELENS_BUILD}` });
+		heroCopy.createDiv({ cls: "notelens-settings-hero-desc", text: tr("Pizarra infinita, tinta vectorial, Word/PowerPoint y estudio local en Obsidian.") });
+		const stamp = heroCopy.createDiv({ cls: "setting-item-description notelens-build-stamp" });
 		stamp.setText(tr("NoteLens · versión cargada: {p0}", { p0: NOTELENS_BUILD }));
 
-		for (const item of this.items()) {
-			if (item.visible && !item.visible()) continue;
-			item.before?.(containerEl);
-			item.render(new Setting(containerEl));
+		const heroActions = hero.createDiv({ cls: "notelens-settings-hero-actions" });
+		const resetBtn = heroActions.createEl("button", { cls: "notelens-settings-reset-btn", text: tr("Restablecer ajustes") });
+		let resetArmed = false;
+		resetBtn.onclick = () => {
+			if (!resetArmed) {
+				resetArmed = true;
+				resetBtn.addClass("is-armed");
+				resetBtn.setText(tr("¿Confirmar restablecimiento?"));
+				this.resetTimer = window.setTimeout(() => {
+					resetArmed = false;
+					resetBtn.removeClass("is-armed");
+					resetBtn.setText(tr("Restablecer ajustes"));
+					this.resetTimer = null;
+				}, 3500);
+				return;
+			}
+			if (this.resetTimer !== null) {
+				window.clearTimeout(this.resetTimer);
+				this.resetTimer = null;
+			}
+			const keptInkMemory = this.plugin.settings.inkMemory;
+			Object.assign(this.plugin.settings, { ...DEFAULT_SETTINGS, inkMemory: keptInkMemory });
+			setLocale(this.plugin.settings.language);
+			void this.plugin.saveSettings();
+			this.renderTab();
+			new Notice(tr("Ajustes restablecidos a los valores por defecto."));
+		};
+
+		// Category filter tabs.
+		const tabs = containerEl.createDiv({ cls: "notelens-settings-tabs" });
+		const filters: { id: SettingsFilter; icon: string; label: string }[] = [
+			{ id: "all", icon: "layout-grid", label: tr("Todo") },
+			{ id: "board", icon: "grid", label: tr("Pizarra") },
+			{ id: "tools", icon: "palette", label: tr("Herramientas") },
+			{ id: "ink", icon: "pen-line", label: tr("Tinta y gestos") },
+			{ id: "ai", icon: "cpu", label: tr("IA y traductor") }
+		];
+		for (const f of filters) {
+			const pill = tabs.createEl("button", { cls: `notelens-settings-tab-pill ${this.activeFilter === f.id ? "is-active" : ""}` });
+			setIcon(pill.createSpan({ cls: "notelens-settings-tab-icon" }), f.icon);
+			pill.createSpan({ text: f.label });
+			pill.onclick = () => {
+				if (this.activeFilter === f.id) return;
+				this.activeFilter = f.id;
+				this.renderTab();
+			};
 		}
 
-		containerEl.createEl("p", { cls: "setting-item-description", text: tr("Las herramientas y la interfaz cambian al momento en las pizarras abiertas. Lo que hay bajo «Pizarras nuevas» solo afecta a las que crees a partir de ahora.") });
+		// Live mini-board preview for paper + tools defaults.
+		let refreshPreview: () => void = () => { /* mounted when preview is visible */ };
+		if (this.activeFilter === "all" || this.activeFilter === "board" || this.activeFilter === "tools") {
+			refreshPreview = this.mountLivePreview(containerEl);
+			refreshPreview();
+		}
+
+		const visibleItems = this.items(refreshPreview).filter(item => {
+			if (item.visible && !item.visible()) return false;
+			if (this.activeFilter === "all") return true;
+			return item.group === this.activeFilter;
+		});
+
+		let card: HTMLElement | null = null;
+		const ensureCard = () => {
+			if (!card) card = containerEl.createDiv({ cls: "notelens-settings-card" });
+			return card;
+		};
+		for (const item of visibleItems) {
+			if (item.isHeading) {
+				card = containerEl.createDiv({ cls: "notelens-settings-card" });
+				const headingSetting = new Setting(card);
+				item.render(headingSetting);
+				headingSetting.settingEl.addClass("notelens-settings-card-head");
+				if (item.icon) {
+					const iconWrap = createSpan({ cls: "notelens-settings-card-icon" });
+					setIcon(iconWrap, item.icon);
+					headingSetting.nameEl.prepend(iconWrap);
+				}
+				continue;
+			}
+			const host = ensureCard();
+			item.before?.(host);
+			item.render(new Setting(host));
+		}
+
+		containerEl.createEl("p", { cls: "setting-item-description notelens-settings-footnote", text: tr("Las herramientas y la interfaz cambian al momento en las pizarras abiertas. Lo que hay bajo «Pizarras nuevas» solo afecta a las que crees a partir de ahora.") });
 	}
 
-	private items(): SettingItem[] {
+	private mountLivePreview(parent: HTMLElement): () => void {
+		const wrap = parent.createDiv({ cls: "notelens-settings-preview-card" });
+		const head = wrap.createDiv({ cls: "notelens-settings-preview-head" });
+		const title = head.createDiv({ cls: "notelens-settings-preview-title" });
+		setIcon(title.createSpan({ cls: "notelens-settings-card-icon" }), "eye");
+		title.createSpan({ text: tr("Vista previa en vivo") });
+		const meta = head.createSpan({ cls: "notelens-settings-preview-meta" });
+
+		const stage = wrap.createDiv({ cls: "notelens-settings-preview" });
+		const marginLine = stage.createDiv({ cls: "notelens-settings-preview-margin" });
+		const svg = stage.createSvg("svg", { cls: "notelens-settings-preview-svg" });
+		svg.setAttr("viewBox", "0 0 360 110");
+		svg.setAttr("preserveAspectRatio", "none");
+		const hlPath = svg.createSvg("path");
+		hlPath.setAttr("d", "M 32 76 L 172 76");
+		hlPath.setAttr("fill", "none");
+		hlPath.setAttr("stroke-linecap", "square");
+		const penPath = svg.createSvg("path");
+		penPath.setAttr("d", "M 30 40 C 75 18, 120 62, 168 32 C 194 18, 224 46, 248 34");
+		penPath.setAttr("fill", "none");
+		penPath.setAttr("stroke-linecap", "round");
+
+		const sampleText = stage.createDiv({ cls: "notelens-settings-preview-text", text: tr("Apuntes de clase") });
+		const sticky = stage.createDiv({ cls: "notelens-settings-preview-sticky", text: tr("Recordatorio") });
+
+		return () => {
+			const s = this.plugin.settings;
+			const light = isLightColor(s.defaultPageColor);
+			const step = s.defaultGridSize === "small" ? 14 : s.defaultGridSize === "large" ? 30 : 22;
+			const line = hexToRgba(s.defaultLineColor, light ? 0.28 : 0.3);
+			let bgImage = "none";
+			if (s.defaultBackground === "dots") bgImage = `radial-gradient(${line} 1.1px, transparent 1.25px)`;
+			else if (s.defaultBackground === "grid") bgImage = `linear-gradient(${line} 1px, transparent 1px), linear-gradient(90deg, ${line} 1px, transparent 1px)`;
+			else if (s.defaultBackground === "lines") bgImage = `linear-gradient(${line} 1px, transparent 1px)`;
+			stage.setAttr("data-bg", s.defaultBackground);
+			stage.setAttr("data-bg-tone", light ? "light" : "dark");
+			stage.setCssProps({
+				"--nl-prev-bg": s.defaultPageColor,
+				"--nl-prev-img": bgImage,
+				"--nl-prev-step": `${step}px ${step}px`
+			});
+			marginLine.toggleClass("hidden", !s.defaultMargin);
+			const penHex = s.penColor === "auto" ? (light ? "#1f2937" : "#e5e7eb") : s.penColor;
+			penPath.setAttr("stroke", penHex);
+			penPath.setAttr("stroke-width", String(Math.min(14, Math.max(1.2, s.penWidth * 0.9))));
+			penPath.setAttr("stroke-opacity", s.penStyle === "pencil" ? "0.78" : "0.96");
+			hlPath.setAttr("stroke", s.highlighterColor);
+			hlPath.setAttr("stroke-opacity", String(s.highlighterOpacity));
+			hlPath.setAttr("stroke-width", String(Math.min(26, Math.max(10, s.highlighterWidth * 0.65))));
+			sampleText.setCssProps({
+				"--nl-prev-font": fontStack(s.defaultTextFont),
+				"--nl-prev-size": `${Math.min(22, Math.max(13, Math.round(s.textSize * 0.85)))}px`,
+				"--nl-prev-color": light ? "#111827" : "#f8fafc"
+			});
+			sticky.setCssProps({
+				"--nl-prev-sticky-bg": s.defaultStickyColor,
+				"--nl-prev-sticky-fg": isLightColor(s.defaultStickyColor) ? "#1e293b" : "#f8fafc"
+			});
+			meta.setText(`${s.penWidth} px · ${s.textSize} px`);
+		};
+	}
+
+	private items(onPreview: () => void = () => {}): SettingItem[] {
 		const s = this.plugin.settings;
-		const save = () => void this.plugin.saveSettings();
-		const heading = (name: string): SettingItem =>
-			({ name, searchable: false, render: (setting) => { setting.setName(name).setHeading(); } });
+		const save = () => { void this.plugin.saveSettings(); onPreview(); };
+		const heading = (name: string, group: SettingGroup, icon: string): SettingItem =>
+			({ name, group, icon, isHeading: true, searchable: false, render: (setting) => { setting.setName(name).setHeading(); } });
 		const memory = detectMemoryGb();
 		const suggestion = recommendedVisionModel(memory);
 		// Assigned when the local-model note is drawn, and called from Probar.
@@ -259,6 +430,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 		const petShown = () => EXPERIMENTAL.assistant && s.showAssistantPet;
 		return [
 			{
+				group: "general",
 				name: tr("Idioma"),
 				desc: tr("«Automático» sigue el idioma de Obsidian. Las pizarras abiertas se actualizan al cambiarlo."),
 				render: (setting) => { setting
@@ -275,19 +447,21 @@ export class NoteLensSettingTab extends PluginSettingTab {
 							this.renderTab();
 						})); }
 			},
-			heading(tr("Pizarras nuevas")),
+			heading(tr("Pizarras nuevas"), "board", "layout-template"),
 			{
+				group: "board",
 				name: tr("Estilo de página"),
 				desc: tr("Patrón de fondo con el que se crean las pizarras nuevas."),
 				render: (setting) => { setting
 					.setName(tr("Estilo de página"))
 					.setDesc(tr("Patrón de fondo con el que se crean las pizarras nuevas."))
 					.addDropdown(d => d
-						.addOptions({ blank: "Liso", dots: "Puntos", grid: "Rejilla", lines: "Rayas" })
+						.addOptions({ blank: tr("Liso"), dots: tr("Puntos"), grid: tr("Rejilla"), lines: tr("Rayas") })
 						.setValue(s.defaultBackground)
 						.onChange(v => { s.defaultBackground = v as BackgroundPattern; save(); })); }
 			},
 			{
+				group: "board",
 				name: tr("Margen izquierdo"),
 				desc: tr("Guía independiente que puede combinarse con cualquier estilo de página."),
 				render: (setting) => { setting
@@ -296,6 +470,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.addToggle(toggle => toggle.setValue(s.defaultMargin).onChange(value => { s.defaultMargin = value; save(); })); }
 			},
 			{
+				group: "board",
 				name: tr("Tamaño de la cuadrícula"),
 				desc: tr("Separación entre puntos, líneas o celdas de la rejilla."),
 				render: (setting) => { setting
@@ -307,27 +482,38 @@ export class NoteLensSettingTab extends PluginSettingTab {
 						.onChange(v => { s.defaultGridSize = v as GridSize; save(); })); }
 			},
 			{
+				group: "board",
 				name: tr("Color de página"),
 				render: (setting) => { setting
 					.setName(tr("Color de página"))
 					.addColorPicker(c => c.setValue(s.defaultPageColor).onChange(v => { s.defaultPageColor = v; save(); })); }
 			},
 			{
+				group: "board",
 				name: tr("Color de las líneas del fondo"),
 				render: (setting) => { setting
 					.setName(tr("Color de las líneas del fondo"))
 					.addColorPicker(c => c.setValue(s.defaultLineColor).onChange(v => { s.defaultLineColor = v; save(); })); }
 			},
-			heading(tr("Herramientas")),
+			heading(tr("Herramientas"), "tools", "palette"),
 			{
+				group: "tools",
 				name: tr("Grosor del lápiz"),
 				desc: tr("Grosor inicial en píxeles."),
-				render: (setting) => { setting
-					.setName(tr("Grosor del lápiz"))
-					.setDesc(tr("Grosor inicial en píxeles."))
-					.addSlider(sl => sl.setLimits(1, 18, 0.5).setValue(s.penWidth).onChange(v => { s.penWidth = v; save(); })); }
+				render: (setting) => {
+					const badge = setting.controlEl.createSpan({ cls: "notelens-slider-badge", text: `${s.penWidth} px` });
+					setting
+						.setName(tr("Grosor del lápiz"))
+						.setDesc(tr("Grosor inicial en píxeles."))
+						.addSlider(sl => sl.setLimits(1, 18, 0.5).setValue(s.penWidth).onChange(v => {
+							s.penWidth = v;
+							badge.setText(`${v} px`);
+							save();
+						}));
+				}
 			},
 			{
+				group: "tools",
 				name: tr("Color del lápiz"),
 				desc: tr("Con «Automático» la tinta es oscura en páginas claras y clara en páginas oscuras."),
 				render: (setting) => { setting
@@ -344,22 +530,36 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					}); }
 			},
 			{
+				group: "tools",
 				name: tr("Subrayador"),
 				desc: tr("Color, grosor y opacidad iniciales."),
-				render: (setting) => { setting
-					.setName(tr("Subrayador"))
-					.setDesc(tr("Color, grosor y opacidad iniciales."))
-					.addColorPicker(c => c.setValue(s.highlighterColor).onChange(v => { s.highlighterColor = v; save(); }))
-					.addSlider(sl => sl.setLimits(8, 48, 2).setValue(s.highlighterWidth).onChange(v => { s.highlighterWidth = v; save(); }))
-					.addSlider(sl => sl.setLimits(0.1, 0.9, 0.05).setValue(s.highlighterOpacity).onChange(v => { s.highlighterOpacity = v; save(); })); }
+				render: (setting) => {
+					const badge = setting.controlEl.createSpan({ cls: "notelens-slider-badge", text: `${s.highlighterWidth} px · ${Math.round(s.highlighterOpacity * 100)}%` });
+					const syncBadge = () => badge.setText(`${s.highlighterWidth} px · ${Math.round(s.highlighterOpacity * 100)}%`);
+					setting
+						.setName(tr("Subrayador"))
+						.setDesc(tr("Color, grosor y opacidad iniciales."))
+						.addColorPicker(c => c.setValue(s.highlighterColor).onChange(v => { s.highlighterColor = v; save(); }))
+						.addSlider(sl => sl.setLimits(8, 48, 2).setValue(s.highlighterWidth).onChange(v => { s.highlighterWidth = v; syncBadge(); save(); }))
+						.addSlider(sl => sl.setLimits(0.1, 0.9, 0.05).setValue(s.highlighterOpacity).onChange(v => { s.highlighterOpacity = v; syncBadge(); save(); }));
+				}
 			},
 			{
+				group: "tools",
 				name: tr("Tamaño de texto"),
-				render: (setting) => { setting
-					.setName(tr("Tamaño de texto"))
-					.addSlider(sl => sl.setLimits(10, 72, 1).setValue(s.textSize).onChange(v => { s.textSize = v; save(); })); }
+				render: (setting) => {
+					const badge = setting.controlEl.createSpan({ cls: "notelens-slider-badge", text: `${s.textSize} px` });
+					setting
+						.setName(tr("Tamaño de texto"))
+						.addSlider(sl => sl.setLimits(10, 72, 1).setValue(s.textSize).onChange(v => {
+							s.textSize = v;
+							badge.setText(`${v} px`);
+							save();
+						}));
+				}
 			},
 			{
+				group: "tools",
 				name: tr("Punta del lápiz"),
 				desc: tr("Trazo con el que empieza la herramienta de lápiz."),
 				render: (setting) => { setting
@@ -371,6 +571,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 						.onChange(v => { s.penStyle = v as PenStyle; save(); })); }
 			},
 			{
+				group: "tools",
 				name: tr("Fuente del texto"),
 				desc: tr("Tipografía con la que se crean los cuadros de texto."),
 				render: (setting) => { setting
@@ -382,17 +583,19 @@ export class NoteLensSettingTab extends PluginSettingTab {
 						.onChange(v => { s.defaultTextFont = v as CanvasFont; save(); })); }
 			},
 			{
+				group: "tools",
 				name: tr("Color de las notas adhesivas"),
 				desc: tr("Papel con el que nace cada posit nuevo."),
 				render: (setting) => { setting
 					.setName(tr("Color de las notas adhesivas"))
 					.setDesc(tr("Papel con el que nace cada posit nuevo."))
 					.addDropdown(d => d
-						.addOptions({ "#fff2a8": "Amarillo", "#ffd9a0": "Naranja", "#ffd7e5": "Rosa", "#d8f5c9": "Verde", "#cde8ff": "Azul", "#eadbff": "Lila", "#f4f1e8": "Blanco roto" })
+						.addOptions({ "#fff2a8": tr("Amarillo"), "#ffd9a0": tr("Naranja"), "#ffd7e5": tr("Rosa"), "#d8f5c9": tr("Verde"), "#cde8ff": tr("Azul"), "#eadbff": tr("Lila"), "#f4f1e8": tr("Blanco roto") })
 						.setValue(s.defaultStickyColor)
 						.onChange(v => { s.defaultStickyColor = v; save(); })); }
 			},
 			{
+				group: "tools",
 				name: tr("Calculadora en grados"),
 				desc: tr("Desactívalo para trabajar en radianes por defecto."),
 				render: (setting) => { setting
@@ -400,8 +603,9 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.setDesc(tr("Desactívalo para trabajar en radianes por defecto."))
 					.addToggle(t => t.setValue(s.calculatorDegrees).onChange(v => { s.calculatorDegrees = v; save(); })); }
 			},
-			heading(tr("Comportamiento")),
+			heading(tr("Comportamiento"), "ink", "mouse-pointer-click"),
 			{
+				group: "ink",
 				name: tr("La rueda del ratón hace zoom"),
 				desc: tr("Desactivado: la rueda desplaza la página y Ctrl+rueda hace zoom, como OneNote."),
 				render: (setting) => { setting
@@ -410,6 +614,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.addToggle(t => t.setValue(s.wheelZooms).onChange(v => { s.wheelZooms = v; save(); })); }
 			},
 			{
+				group: "ink",
 				name: tr("Dibujar con el dedo"),
 				desc: tr("Activado: el dedo dibuja siempre con la herramienta activa; dos dedos desplazan y hacen zoom. Desactivado: el dedo dibuja hasta que uses un lápiz óptico, y a partir de ahí solo desplaza para no marcar la pizarra con la mano."),
 				render: (setting) => { setting
@@ -418,6 +623,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.addToggle(t => t.setValue(s.fingerDraws).onChange(v => { s.fingerDraws = v; save(); })); }
 			},
 			{
+				group: "ink",
 				name: tr("Mantener el lápiz convierte el dibujo en forma"),
 				desc: tr("Dibuja un círculo, un rectángulo, un triángulo, un rombo, una línea o una flecha y deja el lápiz quieto un momento sin levantarlo: se convierte en la forma limpia. Ctrl+Z devuelve el trazo."),
 				render: (setting) => { setting
@@ -425,8 +631,9 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.setDesc(tr("Dibuja un círculo, un rectángulo, un triángulo, un rombo, una línea o una flecha y deja el lápiz quieto un momento sin levantarlo: se convierte en la forma limpia. Ctrl+Z devuelve el trazo."))
 					.addToggle(t => t.setValue(s.holdToShape).onChange(v => { s.holdToShape = v; save(); })); }
 			},
-			heading(tr("Escritura a mano")),
+			heading(tr("Escritura a mano"), "ink", "sigma"),
 			{
+				group: "ink",
 				name: tr("Tu letra"),
 				desc: tr("Cada símbolo que corriges o confirmas en «Revisar» al insertar una ecuación enseña a NoteLens cómo escribes. Solo se guardan medidas del trazo, en este dispositivo."),
 				render: (setting) => {
@@ -434,15 +641,16 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					setting
 						.setName(tr("Tu letra"))
 						.setDesc(tr("Cada símbolo que corriges o confirmas en «Revisar» al insertar una ecuación enseña a NoteLens cómo escribes. Solo se guardan medidas del trazo, en este dispositivo."));
-					const status = setting.descEl.createDiv({ cls: "notelens-settings-status", text: count() });
+					const status = setting.descEl.createDiv({ cls: "notelens-settings-ink-status", text: count() });
 					setting.addButton(b => b.setButtonText(tr("Olvidar mi letra")).onClick(() => {
 						forgetInk();
 						status.setText(count());
 					}));
 				}
 			},
-			heading(tr("Interfaz")),
+			heading(tr("Interfaz"), "ink", "panel-top"),
 			{
+				group: "ink",
 				name: tr("Mostrar etiquetas rápidas"),
 				desc: tr("La fila de etiquetas (Importante, Duda, Idea clave…) bajo la barra de dibujo."),
 				render: (setting) => { setting
@@ -451,12 +659,14 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.addToggle(t => t.setValue(s.showQuickTags).onChange(v => { s.showQuickTags = v; save(); })); }
 			},
 			{
+				group: "ink",
 				name: tr("Minimapa visible al abrir"),
 				render: (setting) => { setting
 					.setName(tr("Minimapa visible al abrir"))
 					.addToggle(t => t.setValue(s.showMinimap).onChange(v => { s.showMinimap = v; save(); })); }
 			},
 			{
+				group: "ink",
 				name: tr("Interfaz compacta"),
 				desc: tr("Botones más pequeños y barras más estrechas."),
 				render: (setting) => { setting
@@ -464,8 +674,9 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.setDesc(tr("Botones más pequeños y barras más estrechas."))
 					.addToggle(t => t.setValue(s.compactUi).onChange(v => { s.compactUi = v; save(); })); }
 			},
-			{ ...heading(tr("Ayudante Leen")), visible: () => EXPERIMENTAL.assistant },
+			{ ...heading(tr("Ayudante Leen"), "ai", "sparkles"), visible: () => EXPERIMENTAL.assistant },
 			{
+				group: "ai",
 				name: tr("Mostrar a Leen"),
 				desc: tr("Abre acciones rápidas para resumir, crear tareas, ordenar objetos y leer fórmulas. El chat local es opcional."),
 				visible: () => EXPERIMENTAL.assistant,
@@ -479,15 +690,24 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					})); }
 			},
 			{
+				group: "ai",
 				name: tr("Tamaño de Leen"),
 				desc: tr("Más pequeño estorba menos; más grande se toca mejor en una tableta."),
 				visible: petShown,
-				render: (setting) => { setting
-					.setName(tr("Tamaño de Leen"))
-					.setDesc(tr("Más pequeño estorba menos; más grande se toca mejor en una tableta."))
-					.addSlider(sl => sl.setLimits(0.6, 1.6, 0.1).setValue(s.petScale).onChange(v => { s.petScale = v; save(); })); }
+				render: (setting) => {
+					const badge = setting.controlEl.createSpan({ cls: "notelens-slider-badge", text: `${s.petScale.toFixed(1)}×` });
+					setting
+						.setName(tr("Tamaño de Leen"))
+						.setDesc(tr("Más pequeño estorba menos; más grande se toca mejor en una tableta."))
+						.addSlider(sl => sl.setLimits(0.6, 1.6, 0.1).setValue(s.petScale).onChange(v => {
+							s.petScale = v;
+							badge.setText(`${v.toFixed(1)}×`);
+							save();
+						}));
+				}
 			},
 			{
+				group: "ai",
 				name: tr("Bocadillos de Leen"),
 				desc: tr("El aviso que aparece al pasar el ratón por encima."),
 				visible: petShown,
@@ -497,6 +717,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.addToggle(t => t.setValue(s.petBubbles).onChange(v => { s.petBubbles = v; save(); })); }
 			},
 			{
+				group: "ai",
 				name: tr("Devolver a Leen a su sitio"),
 				desc: tr("Vuelve a la esquina inferior derecha si lo has arrastrado fuera de la vista."),
 				visible: petShown,
@@ -512,8 +733,9 @@ export class NoteLensSettingTab extends PluginSettingTab {
 			},
 			// The local model is not the pet's: the translator asks the same server,
 			// so these settings stay visible whether or not Leen is on the board.
-			heading(tr("Modelo local")),
+			heading(tr("Modelo local"), "ai", "cpu"),
 			{
+				group: "ai",
 				name: tr("Servidor"),
 				desc: tr("Ollama o LM Studio en tu propio equipo. Si «localhost» no responde, prueba con 127.0.0.1."),
 				before: (containerEl) => {
@@ -559,6 +781,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					})); }
 			},
 			{
+				group: "ai",
 				name: tr("Modelo preferido"),
 				desc: tr("Vacío = el mejor que quepa en tu memoria.", {}),
 				render: (setting) => { setting
@@ -570,6 +793,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 						.onChange(v => { s.aiModel = v.trim(); save(); })); }
 			},
 			{
+				group: "ai",
 				name: tr("Usar la pizarra como contexto"),
 				desc: tr("Marca la casilla del chat desde el principio, para preguntar siempre sobre tus apuntes."),
 				render: (setting) => { setting
@@ -577,8 +801,9 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.setDesc(tr("Marca la casilla del chat desde el principio, para preguntar siempre sobre tus apuntes."))
 					.addToggle(t => t.setValue(s.aiUseBoardContext).onChange(v => { s.aiUseBoardContext = v; save(); })); }
 			},
-			heading(tr("Traductor")),
+			heading(tr("Traductor"), "ai", "languages"),
 			{
+				group: "ai",
 				name: tr("Traducir solo en tu ordenador"),
 				desc: tr("Desactivado, traduce al instante con servicios gratuitos sin clave ni cuota. Actívalo para que el texto no salga de tu equipo: traduce el modelo local, que es privado pero tarda bastante más."),
 				render: (setting) => { setting
@@ -587,6 +812,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.addToggle(t => t.setValue(s.translationPrivateOnly).onChange(v => { s.translationPrivateOnly = v; save(); })); }
 			},
 			{
+				group: "ai",
 				name: tr("Idioma de la transcripción"),
 				desc: tr("Idioma que espera el lector de la pizarra al reconocer texto escrito a mano o dentro de imágenes."),
 				render: (setting) => { setting
@@ -595,6 +821,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.addDropdown(d => d.addOptions(languages).setValue(s.ocrLanguage).onChange(v => { s.ocrLanguage = v; save(); })); }
 			},
 			{
+				group: "ai",
 				name: tr("Traducir de … a …"),
 				desc: tr("Idiomas que usa el botón Traducir sobre el texto seleccionado."),
 				render: (setting) => { setting

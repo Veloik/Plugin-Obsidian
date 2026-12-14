@@ -583,6 +583,18 @@ test("ink runs are lines: words side by side join, the line below stays apart", 
 });
 
 import { recognizeShape } from "../src/ink-shape";
+import { DEFAULT_CHART, parseChartData } from "../src/charts";
+
+test("chart defaults leave scatter bounds open and parseChartData handles headers and decimal commas", () => {
+	assert.equal(DEFAULT_CHART.xMin, undefined);
+	assert.equal(DEFAULT_CHART.xMax, undefined);
+	const parsed = parseChartData("Mes; Ventas; Gastos\nEnero; 12,5; 8\nFebrero; 15; 9.5");
+	assert.deepEqual(parsed.labels, ["Enero", "Febrero"]);
+	assert.deepEqual(parsed.series, [
+		{ name: "Ventas", values: [12.5, 15] },
+		{ name: "Gastos", values: [8, 9.5] }
+	]);
+});
 
 test("ink to shape reads hand-drawn shapes and leaves other ink alone", () => {
 	let seed = 3;

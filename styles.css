@@ -1196,13 +1196,13 @@
   position: absolute;
   left: 14px;
   bottom: calc(64px + var(--nl-safe-bottom, 0px));
-  width: 240px;
-  background: rgba(18, 22, 34, 0.96);
+  width: 274px;
+  background: linear-gradient(180deg, rgba(32, 37, 50, 0.985), rgba(20, 24, 34, 0.99));
   backdrop-filter: blur(18px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 14px;
-  padding: 12px 14px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 16px;
+  padding: 13px 14px;
+  box-shadow: 0 22px 48px rgba(2, 6, 16, 0.56), 0 0 0 1px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   z-index: 1000;
 }
 
@@ -1887,6 +1887,8 @@
 }
 
 .notelens-recent-empty {
+  grid-column: 1 / -1;
+  white-space: nowrap;
   font-size: 11px;
   color: #475569;
   font-style: italic;
@@ -2944,16 +2946,16 @@
 }
 
 .notelens-pen-panel {
-  --tool-accent: #0f6cbd;
-  --tool-accent-soft: rgba(15, 108, 189, 0.16);
-  --tool-icon-bg: #e8f3fb;
+  --tool-accent: #38bdf8;
+  --tool-accent-soft: rgba(56, 189, 248, 0.16);
+  --tool-icon-bg: rgba(56, 189, 248, 0.18);
   top: 108px;
-  width: 304px;
-  padding: 12px;
-  border-radius: 9px;
-  background: rgba(29, 31, 35, 0.985);
-  border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  width: 316px;
+  padding: 13px 14px 14px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(34, 39, 52, 0.985), rgba(22, 26, 36, 0.99));
+  border-color: rgba(148, 163, 184, 0.2);
+  box-shadow: 0 22px 48px rgba(2, 6, 16, 0.56), 0 0 0 1px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .notelens-pen-panel[data-tool="highlighter"] {
@@ -6604,12 +6606,15 @@ span.notelens-assistant-name {
 .notelens-epub-chapters {
   max-width: 190px;
   height: 22px;
-  padding: 0 6px;
+  padding: 0 22px 0 7px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 4px;
   background: rgba(15, 20, 32, 0.9);
   color: #cbd5e1;
   font-size: 11px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -6919,22 +6924,40 @@ span.notelens-assistant-name {
 
 .notelens-office-select {
   height: 30px;
-  max-width: 168px;
-  padding: 0 8px;
+  max-width: 176px;
+  padding: 0 26px 0 9px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.05);
   color: #e5e7eb;
   font-size: 12px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
   box-shadow: none;
 }
+.notelens-office-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.notelens-office-stepper .notelens-office-btn {
+  width: 24px;
+  height: 28px;
+  min-width: 24px;
+  border-radius: 5px;
+}
 .notelens-office-size {
-  min-width: 34px;
+  min-width: 28px;
   color: #e5e7eb;
   font-size: 12px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+.notelens-office-size.is-empty { opacity: 0.45; }
 
 .notelens-office-swatch {
   position: absolute;
@@ -7401,6 +7424,9 @@ span.notelens-assistant-name {
 @container (max-width: 760px) {
   .notelens-office-ribbon { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .notelens-office-ribbon::-webkit-scrollbar { display: none; }
+  .notelens-office-ribbon.has-fade-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
+  .notelens-office-ribbon.has-fade-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px); mask-image: linear-gradient(90deg, transparent, #000 18px); }
+  .notelens-office-ribbon.has-fade-left.has-fade-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent); }
   .notelens-office-group { flex: 0 0 auto; }
 }
 .notelens-office-palette { position: absolute; top: auto; left: auto; }
@@ -7750,3 +7776,502 @@ span.notelens-assistant-name {
 }
 .notelens-office-notes-text:focus { outline: none; box-shadow: inset 0 2px 0 var(--interactive-accent, #6d8cff); }
 .notelens-office-notes.is-open .notelens-office-notes-text { display: block; }
+
+/* Charts on light paper: white card with dark-ink header controls. */
+.onenote-workspace[data-bg-tone="light"] .notelens-chart-frame {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.04);
+}
+.onenote-workspace[data-bg-tone="light"] .notelens-chart-frame .notelens-embed-header {
+  border-bottom-color: rgba(15, 23, 42, 0.09);
+  background: linear-gradient(180deg, #f8fafc, #f1f5f9);
+}
+.onenote-workspace[data-bg-tone="light"] .notelens-chart-frame .notelens-embed-icon {
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+}
+.onenote-workspace[data-bg-tone="light"] .notelens-chart-frame .notelens-embed-title { color: #1e293b; }
+.onenote-workspace[data-bg-tone="light"] .notelens-chart-frame .notelens-embed-open { color: #475569; }
+.onenote-workspace[data-bg-tone="light"] .notelens-chart-frame .notelens-embed-open:hover { background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
+.onenote-workspace[data-bg-tone="light"] .notelens-chart-frame > .notelens-embed-header button.notelens-embed-close {
+  background: rgba(239, 68, 68, 0.10);
+  border-color: rgba(239, 68, 68, 0.28);
+  color: #dc2626;
+}
+.onenote-workspace[data-bg-tone="light"] .notelens-chart-frame > .notelens-embed-header button.notelens-embed-close:hover {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+.onenote-workspace[data-bg-tone="light"] .notelens-chart-frame .notelens-chart-body { background: #ffffff; }
+
+/* ==========================================================================
+   TOOLBAR & TOOL POPOVERS, v2: cohesive frosted docks, active-ink cues,
+   balanced swatch grids, live highlighter preview and quick-settings polish.
+   ========================================================================== */
+.onenote-ribbon-dock,
+.notelens-insert-dock,
+.notelens-document-dock,
+.onenote-quick-tags {
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(31, 36, 49, 0.95), rgba(20, 24, 34, 0.97));
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: 0 14px 34px rgba(2, 6, 16, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+.onenote-quick-tags { border-radius: 11px; }
+.onenote-dock-btn {
+  position: relative;
+  border-radius: 9px;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+.onenote-dock-btn.has-options.active::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.78;
+}
+.onenote-ribbon-dock[data-active-tool="pen"] .onenote-dock-btn[data-tool="pen"].active {
+  box-shadow: inset 0 -2px 0 var(--active-ink, #38bdf8), 0 0 12px color-mix(in srgb, var(--active-ink, #38bdf8) 25%, transparent);
+}
+.onenote-ribbon-dock[data-active-tool="highlighter"] .onenote-dock-btn[data-tool="highlighter"].active {
+  box-shadow: inset 0 -2px 0 var(--active-ink, #ffd335), 0 0 12px color-mix(in srgb, var(--active-ink, #ffd335) 28%, transparent);
+}
+.onenote-color-dot.onenote-current-color {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 3px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.onenote-color-dot.onenote-current-color:hover {
+  transform: scale(1.08);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45), 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+
+/* Tool popover header + meta pill + previews */
+.notelens-tool-panel-icon {
+  background: color-mix(in srgb, var(--tool-accent) 20%, rgba(255, 255, 255, 0.04));
+  color: var(--tool-accent);
+  border: 1px solid color-mix(in srgb, var(--tool-accent) 32%, transparent);
+}
+.notelens-pen-panel[data-tool="highlighter"] .notelens-tool-panel-icon { color: #fde047; }
+.notelens-pen-panel[data-tool="eraser"] .notelens-tool-panel-icon { color: #f0abfc; }
+.notelens-pen-panel[data-tool="text"] .notelens-tool-panel-icon { color: #c4b5fd; }
+.notelens-tool-meta {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+  font-family: var(--font-monospace);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.notelens-tool-meta:empty { display: none; }
+.notelens-highlighter-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  margin-top: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 0%, rgba(250, 204, 21, 0.08), transparent 70%), rgba(8, 11, 18, 0.65);
+  overflow: hidden;
+}
+.notelens-hl-preview-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.notelens-hl-preview-text {
+  position: relative;
+  z-index: 1;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #f8fafc;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.notelens-hl-preview-text[data-bright="true"] {
+  color: #0f172a;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Even swatch grids inside tool popovers & in-board settings */
+.notelens-pen-panel .notelens-color-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+.notelens-pen-panel .notelens-panel-highlighter .notelens-color-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.notelens-pen-panel .notelens-color-swatch {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.notelens-color-swatch.is-selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--tool-accent, #38bdf8), 0 4px 10px rgba(0, 0, 0, 0.35);
+  transform: scale(1.06);
+}
+.notelens-custom-color {
+  border-radius: 9px;
+  padding: 5px 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+.notelens-custom-color:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(148, 163, 184, 0.32);
+}
+
+/* In-board quick settings panel polish */
+.notelens-settings-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.notelens-settings-header-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(99, 102, 241, 0.24));
+  color: #bae6fd;
+}
+.notelens-settings-header-icon .svg-icon { width: 13px; height: 13px; }
+.notelens-settings-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.notelens-settings-segmented .notelens-settings-choice {
+  text-align: center;
+  padding: 5px 6px;
+}
+.notelens-settings-panel .notelens-color-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 5px;
+}
+.notelens-settings-panel .notelens-color-swatch {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 7px;
+}
+.notelens-settings-footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+.notelens-settings-footer .notelens-settings-action,
+.notelens-settings-footer .notelens-settings-link {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  justify-content: center;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   SETTINGS STUDIO (Obsidian PluginSettingTab)
+   ========================================================================== */
+.notelens-settings-tab {
+  max-width: 780px;
+  margin: 0 auto;
+  padding-bottom: 24px;
+}
+.notelens-settings-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--background-modifier-border);
+  background:
+    radial-gradient(480px 180px at 0% 0%, rgba(56, 189, 248, 0.12), transparent 65%),
+    radial-gradient(360px 160px at 100% 100%, rgba(167, 139, 250, 0.10), transparent 65%),
+    var(--background-secondary);
+}
+.notelens-settings-hero-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.notelens-settings-hero-badge {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(99, 102, 241, 0.24));
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--interactive-accent, #38bdf8);
+}
+.notelens-settings-hero-badge .svg-icon { width: 22px; height: 22px; }
+.notelens-settings-hero-copy { min-width: 0; }
+.notelens-settings-hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.notelens-settings-hero-title {
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: var(--text-normal);
+}
+.notelens-settings-version-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--text-accent, #38bdf8);
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  font-weight: 600;
+}
+.notelens-settings-hero-desc {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.notelens-settings-hero .notelens-build-stamp {
+  margin: 4px 0 0;
+  font-size: 11px;
+}
+.notelens-settings-reset-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+.notelens-settings-reset-btn:hover {
+  border-color: var(--interactive-accent, #38bdf8);
+  color: var(--text-normal);
+}
+.notelens-settings-reset-btn.is-armed {
+  border-color: rgba(239, 68, 68, 0.7);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+/* Filter pills */
+.notelens-settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.notelens-settings-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.notelens-settings-tab-icon { display: inline-flex; }
+.notelens-settings-tab-icon .svg-icon { width: 13px; height: 13px; }
+.notelens-settings-tab-pill:hover {
+  color: var(--text-normal);
+  border-color: var(--interactive-accent, #38bdf8);
+}
+.notelens-settings-tab-pill.is-active {
+  background: color-mix(in srgb, var(--interactive-accent, #38bdf8) 18%, var(--background-secondary));
+  border-color: var(--interactive-accent, #38bdf8);
+  color: var(--text-normal);
+}
+
+/* Live mini-board preview */
+.notelens-settings-preview-card {
+  margin-bottom: 14px;
+  padding: 12px 14px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+.notelens-settings-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+.notelens-settings-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-normal);
+}
+.notelens-settings-preview-meta {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.notelens-settings-preview {
+  position: relative;
+  height: 110px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background-color: var(--nl-prev-bg, #0d1117);
+  background-image: var(--nl-prev-img, none);
+  background-size: var(--nl-prev-step, 22px 22px);
+}
+.notelens-settings-preview-margin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 38px;
+  width: 2px;
+  background: rgba(239, 68, 68, 0.55);
+}
+.notelens-settings-preview-margin.hidden { display: none; }
+.notelens-settings-preview-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.notelens-settings-preview-text {
+  position: absolute;
+  left: 52px;
+  bottom: 22px;
+  font-family: var(--nl-prev-font, var(--font-text));
+  font-size: var(--nl-prev-size, 17px);
+  color: var(--nl-prev-color, #f8fafc);
+  font-weight: 600;
+  line-height: 1.1;
+  pointer-events: none;
+}
+.notelens-settings-preview-sticky {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background-color: var(--nl-prev-sticky-bg, #fff2a8);
+  color: var(--nl-prev-sticky-fg, #1e293b);
+  font-size: 12px;
+  font-weight: 650;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
+  transform: rotate(2deg);
+}
+
+/* Grouped cards */
+.notelens-settings-card {
+  margin-bottom: 12px;
+  padding: 4px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+.notelens-settings-card .setting-item {
+  border-top: 1px solid var(--background-modifier-border);
+  padding: 12px 0;
+}
+.notelens-settings-card .setting-item:first-child { border-top: 0; }
+.notelens-settings-card-head .setting-item-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.notelens-settings-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--interactive-accent, #38bdf8) 16%, transparent);
+  color: var(--interactive-accent, #38bdf8);
+}
+.notelens-settings-card-icon .svg-icon { width: 13px; height: 13px; }
+.notelens-slider-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.notelens-settings-note {
+  padding: 10px 12px;
+  margin-top: 6px;
+  border-radius: 8px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  line-height: 1.45;
+}
+.notelens-settings-status,
+.notelens-settings-ink-status {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.notelens-settings-status.is-ok {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.10);
+  color: #4ade80;
+}
+.notelens-settings-status.is-error {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.10);
+  color: #f87171;
+}
+.notelens-settings-footnote {
+  margin-top: 10px;
+  padding: 0 4px;
+}

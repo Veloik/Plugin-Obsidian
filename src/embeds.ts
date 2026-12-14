@@ -158,6 +158,7 @@ export function renderEmbedFrame(host: EmbedHost, layer: HTMLElement, embed: Emb
 		const openBtn = header.createEl("button", { cls: "notelens-embed-open" });
 		setIcon(openBtn, "external-link");
 		openBtn.title = tr("Abrir archivo original");
+		openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
 		openBtn.onclick = (e) => {
 			e.stopPropagation();
 			host.openVaultFile(embed.src);
@@ -179,12 +180,14 @@ export function renderEmbedFrame(host: EmbedHost, layer: HTMLElement, embed: Emb
 		const captionsBtn = header.createEl("button", { cls: "notelens-embed-open" });
 		setIcon(captionsBtn, "captions");
 		captionsBtn.title = embed.captionSrc ? tr("Cambiar subtítulos WebVTT") : tr("Añadir subtítulos WebVTT");
+		captionsBtn.addEventListener("pointerdown", (event) => event.stopPropagation());
 		captionsBtn.onclick = (event) => {
 			event.stopPropagation();
 			void pickCaptionTrack(host, embed, body, captionsBtn);
 		};
 	}
 
+	const frameCleanups: (() => void)[] = [];
 	const closeBtn = header.createEl("button", { cls: "notelens-embed-close notelens-object-close" });
 	setIcon(closeBtn, "x");
 	closeBtn.title = tr("Cerrar y quitar de la pizarra");
@@ -192,6 +195,7 @@ export function renderEmbedFrame(host: EmbedHost, layer: HTMLElement, embed: Emb
 	closeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
 	closeBtn.onclick = (e) => {
 		e.stopPropagation();
+		for (const fn of frameCleanups) fn();
 		frame.remove();
 		host.onEmbedDeleted(embed);
 	};
@@ -199,7 +203,7 @@ export function renderEmbedFrame(host: EmbedHost, layer: HTMLElement, embed: Emb
 	const body = frame.createDiv({ cls: "notelens-embed-body" });
 
 	if (embed.kind === "pdf") {
-		void mountPdfViewer(host, header, body, embed);
+		void mountPdfViewer(host, header, body, embed, (fn) => frameCleanups.push(fn));
 	} else if (embed.kind === "youtube" || embed.kind === "web-video") {
 		const remote = toRemoteVideoEmbed(embed.originalUrl ?? embed.src) ?? toRemoteVideoEmbed(embed.src);
 		body.addClass("notelens-remote-video");
@@ -260,7 +264,7 @@ function attachCaptionToVideo(host: EmbedHost, embed: Embed, video: HTMLVideoEle
 	video.querySelector("track")?.remove();
 	const track = video.createEl("track");
 	track.kind = "subtitles";
-	track.label = "Subtítulos";
+	track.label = tr("Subtítulos");
 	track.srclang = "es";
 	track.src = host.app.vault.getResourcePath(caption);
 	track.default = true;
@@ -309,7 +313,7 @@ function embedTitle(embed: Embed): string {
 			tiktok: "TikTok", instagram: "Instagram", x: "X", vimeo: "Vimeo",
 			dailymotion: "Dailymotion", streamable: "Streamable", loom: "Loom", facebook: "Facebook"
 		};
-		return names[embed.provider ?? ""] ?? "V\u00eddeo web";
+		return names[embed.provider ?? ""] ?? tr("Vídeo web");
 	}
 	const name = embed.src.split("/").pop() || embed.src;
 	return name;
@@ -333,11 +337,12 @@ function mountLinkCard(host: EmbedHost, layer: HTMLElement, embed: Embed): void 
 	const name = file instanceof TFile ? file.basename : embed.src.split("/").pop()?.replace(/\.[^.]+$/, "") ?? embed.src;
 	details.createDiv({ cls: "notelens-attachment-title", text: name });
 	const folder = embed.src.includes("/") ? embed.src.slice(0, embed.src.lastIndexOf("/")) : "";
-	details.createDiv({ cls: "notelens-attachment-meta", text: (embed.kind === "board" ? "Pizarra" : "Nota") + (folder ? tr(" · {p0}", { p0: folder }) : "") });
+	details.createDiv({ cls: "notelens-attachment-meta", text: (embed.kind === "board" ? tr("Pizarra") : tr("Nota")) + (folder ? tr(" · {p0}", { p0: folder }) : "") });
 
 	const open = head.createEl("button", { cls: "notelens-attachment-open" });
 	setIcon(open, "external-link");
 	open.title = embed.kind === "board" ? tr("Abrir la pizarra (Ctrl: en pestaña nueva)") : tr("Abrir la nota (Ctrl: en pestaña nueva)");
+	open.addEventListener("pointerdown", (e) => e.stopPropagation());
 	open.onclick = (e) => { e.stopPropagation(); host.openLink(embed.src, e.ctrlKey || e.metaKey); };
 	const remove = head.createEl("button", { cls: "notelens-embed-close notelens-object-close" });
 	setIcon(remove, "x");
@@ -378,7 +383,7 @@ function mountAttachmentCard(host: EmbedHost, layer: HTMLElement, embed: Embed):
 	setIcon(icon, KIND_ICONS[embed.kind] ?? "paperclip");
 	const details = card.createDiv({ cls: "notelens-attachment-details" });
 	details.createDiv({ cls: "notelens-attachment-title", text: embedTitle(embed) });
-	const extension = embed.src.split(".").pop()?.toUpperCase() || "ARCHIVO";
+	const extension = embed.src.split(".").pop()?.toUpperCase() || tr("ARCHIVO");
 	details.createDiv({ cls: "notelens-attachment-meta", text: extension });
 
 	if (embed.kind === "epub") {
@@ -399,6 +404,7 @@ function mountAttachmentCard(host: EmbedHost, layer: HTMLElement, embed: Embed):
 	const open = card.createEl("button", { cls: "notelens-attachment-open" });
 	setIcon(open, "external-link");
 	open.title = embed.kind === "epub" ? tr("Abrir EPUB") : tr("Abrir archivo");
+	open.addEventListener("pointerdown", (e) => e.stopPropagation());
 	open.onclick = (e) => {
 		e.stopPropagation();
 		host.openVaultFile(embed.src);
@@ -426,13 +432,20 @@ function mountAttachmentCard(host: EmbedHost, layer: HTMLElement, embed: Embed):
 // PDF floating viewer (one page at a time)
 // ---------------------------------------------------------------------------
 
-async function mountPdfViewer(host: EmbedHost, header: HTMLElement, body: HTMLElement, embed: Embed): Promise<void> {
+async function mountPdfViewer(host: EmbedHost, header: HTMLElement, body: HTMLElement, embed: Embed, onCleanup?: (fn: () => void) => void): Promise<void> {
 	const loaded = await loadPdf(host, embed.src);
 	if (!loaded) {
 		body.createDiv({ cls: "notelens-embed-missing", text: tr("No se pudo cargar: {p0}", { p0: embed.src }) });
 		return;
 	}
+	if (!body.isConnected) {
+		void loaded.destroy();
+		return;
+	}
 	const pdf = loaded;
+	const cleanup = () => { void pdf.destroy(); };
+	onCleanup?.(cleanup);
+	host.registerCleanup?.(cleanup);
 
 	// Header page navigation
 	const nav = header.createDiv({ cls: "notelens-pdf-nav" });
@@ -440,9 +453,13 @@ async function mountPdfViewer(host: EmbedHost, header: HTMLElement, body: HTMLEl
 	if (closeControl) header.insertBefore(nav, closeControl);
 	const prevBtn = nav.createEl("button", { cls: "notelens-pdf-nav-btn" });
 	setIcon(prevBtn, "chevron-left");
+	prevBtn.title = tr("Página anterior");
+	prevBtn.setAttr("aria-label", prevBtn.title);
 	const pageLabel = nav.createSpan({ cls: "notelens-pdf-page" });
 	const nextBtn = nav.createEl("button", { cls: "notelens-pdf-nav-btn" });
 	setIcon(nextBtn, "chevron-right");
+	nextBtn.title = tr("Página siguiente");
+	nextBtn.setAttr("aria-label", nextBtn.title);
 	for (const btn of [prevBtn, nextBtn]) {
 		btn.addEventListener("pointerdown", (e) => e.stopPropagation());
 	}
@@ -455,6 +472,8 @@ async function mountPdfViewer(host: EmbedHost, header: HTMLElement, body: HTMLEl
 
 	async function showPage(n: number): Promise<void> {
 		current = clamp(n, 1, pdf.numPages);
+		prevBtn.disabled = current <= 1;
+		nextBtn.disabled = current >= pdf.numPages;
 		const token = ++renderToken;
 		try {
 			const page = await pdf.getPage(current);
@@ -497,6 +516,19 @@ async function mountPdfPages(host: EmbedHost, layer: HTMLElement, embed: Embed):
 	if (embed.rotation) stack.style.transform = `rotate(${embed.rotation}deg)`;
 	stack.style.width = `${embed.w}px`;
 
+	let disposed = false;
+	let observer: IntersectionObserver | null = null;
+	let pdfDoc: PDFDocumentProxy | null = null;
+	const cleanup = () => {
+		if (disposed) return;
+		disposed = true;
+		observer?.disconnect();
+		observer = null;
+		void pdfDoc?.destroy();
+		pdfDoc = null;
+	};
+	host.registerCleanup?.(cleanup);
+
 	// The close control stays visible so loose pages behave like every other object.
 	const controls = stack.createDiv({ cls: "notelens-stack-controls" });
 	const delBtn = controls.createEl("button", { cls: "notelens-embed-close notelens-object-close" });
@@ -506,6 +538,7 @@ async function mountPdfPages(host: EmbedHost, layer: HTMLElement, embed: Embed):
 	delBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
 	delBtn.onclick = (e) => {
 		e.stopPropagation();
+		cleanup();
 		stack.remove();
 		host.onEmbedDeleted(embed);
 	};
@@ -522,6 +555,7 @@ async function mountPdfPages(host: EmbedHost, layer: HTMLElement, embed: Embed):
 			.setTitle(tr("Eliminar documento"))
 			.setIcon("trash-2")
 			.onClick(() => {
+				cleanup();
 				stack.remove();
 				host.onEmbedDeleted(embed);
 			}));
@@ -533,20 +567,27 @@ async function mountPdfPages(host: EmbedHost, layer: HTMLElement, embed: Embed):
 		stack.createDiv({ cls: "notelens-embed-missing", text: tr("No se pudo cargar: {p0}", { p0: embed.src }) });
 		return;
 	}
+	if (disposed || !stack.isConnected) {
+		void loaded.destroy();
+		return;
+	}
 	const pdf = loaded;
+	pdfDoc = pdf;
 
 	const rendered = new Set<number>();
 
 	// Aspect ratio of page 1 as placeholder estimate for every page.
 	const firstPage = await pdf.getPage(1);
+	if (disposed || !stack.isConnected) return;
 	const firstBase = firstPage.getViewport({ scale: 1 });
 	const estimatedRatio = firstBase.height / firstBase.width;
 
 	async function renderPage(pageNum: number, canvas: HTMLCanvasElement): Promise<void> {
-		if (rendered.has(pageNum)) return;
+		if (disposed || rendered.has(pageNum)) return;
 		rendered.add(pageNum);
 		try {
 			const page = await pdf.getPage(pageNum);
+			if (disposed) return;
 			const { viewport, cssHeight } = pdfViewport(page, embed.w);
 
 			canvas.width = Math.floor(viewport.width);
@@ -559,11 +600,11 @@ async function mountPdfPages(host: EmbedHost, layer: HTMLElement, embed: Embed):
 			const ctx = canvas.getContext("2d");
 			if (ctx) await page.render({ canvasContext: ctx, viewport }).promise;
 		} catch (e) {
-			console.error(`NoteLens: PDF page ${pageNum} render failed`, e);
+			if (!disposed) console.error(`NoteLens: PDF page ${pageNum} render failed`, e);
 		}
 	}
 
-	const observer = new IntersectionObserver((entries) => {
+	observer = new IntersectionObserver((entries) => {
 		for (const entry of entries) {
 			if (!entry.isIntersecting) continue;
 			const holder = entry.target as HTMLElement;
@@ -994,7 +1035,7 @@ export class NoteOrBoardPickModal extends FuzzySuggestModal<TFile> {
 	}
 
 	getItemText(item: TFile): string {
-		return (item.extension.toLowerCase() === "md" ? "Nota: " : "Pizarra: ") + item.path;
+		return (item.extension.toLowerCase() === "md" ? tr("Nota: ") : tr("Pizarra: ")) + item.path;
 	}
 
 	onChooseItem(item: TFile): void {
@@ -1036,8 +1077,8 @@ export class PdfModeModal extends Modal {
 			const btn = contentEl.createDiv({ cls: "notelens-mode-choice" });
 			const head = btn.createDiv({ cls: "notelens-mode-title" });
 			setIcon(head.createSpan({ cls: "notelens-mode-icon" }), icon);
-			head.createSpan({ text: tr(" {p0}", { p0: title }) });
-			btn.createDiv({ cls: "notelens-mode-desc", text: desc });
+			head.createSpan({ text: " " + tr(title) });
+			btn.createDiv({ cls: "notelens-mode-desc", text: tr(desc) });
 			btn.onclick = () => {
 				this.close();
 				this.onPick(mode);
@@ -1073,8 +1114,8 @@ export class EpubModeModal extends Modal {
 			const btn = contentEl.createDiv({ cls: "notelens-mode-choice" });
 			const head = btn.createDiv({ cls: "notelens-mode-title" });
 			setIcon(head.createSpan({ cls: "notelens-mode-icon" }), icon);
-			head.createSpan({ text: tr(" {p0}", { p0: title }) });
-			btn.createDiv({ cls: "notelens-mode-desc", text: desc });
+			head.createSpan({ text: " " + tr(title) });
+			btn.createDiv({ cls: "notelens-mode-desc", text: tr(desc) });
 			btn.onclick = () => {
 				this.close();
 				this.onPick(mode);

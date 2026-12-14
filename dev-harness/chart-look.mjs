@@ -27,4 +27,11 @@ await page.evaluate(() => {
 });
 await new Promise(r => setTimeout(r, 1500));
 await page.screenshot({ path: path.join(here, "shots-charts-board.png") });
+await page.evaluate(() => {
+	const v = window.__view;
+	v.data.backgroundColor = "#ffffff";
+	v.updateBackground();
+});
+await new Promise(r => setTimeout(r, 200));
+await page.screenshot({ path: path.join(here, "shots-charts-light.png") });
 await browser.close();
