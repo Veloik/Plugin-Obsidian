@@ -1,3 +1,4 @@
+import { resolvedCells } from "./table-formulas";
 import { App, Modal, Setting, setIcon } from "obsidian";
 import { evaluate } from "./calculator";
 import type { CanvasTable, Embed } from "./types";
@@ -81,7 +82,7 @@ export function parseChartData(text: string): Dataset {
 
 /** Builds a chart spec out of a board table: first column labels, other columns series. */
 export function specFromTable(table: CanvasTable): ChartSpec {
-	const rows = table.cells.map(r => r.map(c => c.replace(/;/g, ",").trim()));
+	const rows = resolvedCells(table.cells).map(r => r.map(c => c.replace(/;/g, ",").trim()));
 	const body = table.header ? rows.slice(1) : rows;
 	const lines: string[] = [];
 	if (table.header && rows[0]) lines.push("# " + rows[0].slice(1).join("; "));
@@ -590,6 +591,10 @@ function empty(ctx: CanvasRenderingContext2D, w: number, h: number, message: str
 // Editor
 // ---------------------------------------------------------------------------
 
+const CHART_ICONS: Record<ChartType, string> = {
+	bar: "bar-chart-3", line: "line-chart", area: "area-chart", pie: "pie-chart", scatter: "scatter-chart", function: "function-square"
+};
+
 export class ChartEditorModal extends Modal {
 	private spec: ChartSpec;
 
@@ -616,10 +621,22 @@ export class ChartEditorModal extends Modal {
 			functionSetting.settingEl.style.display = fn ? "" : "none";
 		};
 
-		new Setting(contentEl).setName(tr("Tipo")).addDropdown(d => {
-			for (const [id, label] of CHART_TYPES) d.addOption(id, tr(label));
-			d.setValue(this.spec.type).onChange(v => { this.spec.type = v as ChartType; syncVisibility(); redraw(); });
+		// Chosen by its drawing, with the result changing beside it.
+		const types = contentEl.createDiv({ cls: "notelens-chart-types" });
+		types.setAttr("role", "radiogroup");
+		types.setAttr("aria-label", tr("Tipo"));
+		const typeButtons = CHART_TYPES.map(([id, label]) => {
+			const button = types.createEl("button", { cls: "notelens-chart-type" });
+			button.type = "button";
+			setIcon(button.createSpan(), CHART_ICONS[id]);
+			button.createSpan({ text: tr(label).split(" (")[0].split(" y =")[0] });
+			button.setAttr("role", "radio");
+			button.setAttr("data-type", id);
+			button.onclick = () => { this.spec.type = id; syncType(); syncVisibility(); redraw(); };
+			return { button, id };
 		});
+		const syncType = () => { for (const { button, id } of typeButtons) { button.toggleClass("active", id === this.spec.type); button.setAttr("aria-checked", String(id === this.spec.type)); } };
+		syncType();
 		new Setting(contentEl).setName(tr("Título")).addText(t => t.setValue(this.spec.title ?? "").onChange(v => { this.spec.title = v; redraw(); }));
 
 		dataSetting = new Setting(contentEl)

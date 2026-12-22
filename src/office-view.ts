@@ -54,7 +54,7 @@ export class OfficeFileView extends FileView {
 	}
 
 	override async onUnloadFile(file: TFile): Promise<void> {
-		await this.editor?.save();
+		await this.editor?.save(true);
 		for (const fn of this.cleanups) fn();
 		this.cleanups = [];
 		this.editor = null;

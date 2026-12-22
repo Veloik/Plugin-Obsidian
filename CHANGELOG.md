@@ -1,5 +1,85 @@
 # Changelog
 
+## 3.6.2
+
+### Improved
+
+- A tag's card shows its name, what was written and what was drawn, cut to the size of the drawing, and has a button to edit it.
+- The tag editor is redrawn: the title is the heading, the drawing uses the paper of its board, and it has a real eraser, undo and redo.
+- The equation dialog is redrawn and fits in a low window.
+- New README, with a video in English and another in Spanish.
+
+### Fixed
+
+- A drawing made on a tag in white ink could not be seen on light paper. Ink now adapts to the paper, in the drawings already saved too.
+- Handwriting sent to the equation dialog was cut off at the edge.
+- Closing a panel from its cross left its button marked on the bar.
+- Results in tables showed up to six decimals; now four at most.
+
+## 3.6.1
+
+### Added
+
+- Eraser: a size slider, an option to erase the highlighter only, another to go back to the pen when it is lifted, and a button that clears the ink of the page. Before touching, the stroke that would go turns pale.
+- Recorder: pause and resume, a live wave and a second press to discard. While it records it shrinks to a strip, so the page stays free to write on.
+- Recordings and other sounds on the board have their own player: the wave to jump about in, back 10 seconds and up to 2× speed.
+- The paper panel shows each paper drawn in the page's own colours, and can make the current one the paper of new boards.
+
+### Improved
+
+- The paper panel, the calculator, the translator, sliders and switches are redrawn, with fewer colours and fewer lines.
+- The eraser is a ring that shows exactly what it covers.
+- Pen width, highlighter, text size and eraser are remembered as they were left.
+
+### Fixed
+
+- Obsidian's own button and field styles showed through on the board: dark plates on light paper and names cut in half.
+- Choosing a new ink put the pen back to its initial width.
+- The eraser removed a frame when touching its empty inside, and skipped strokes in a fast sweep.
+- A long recording could be lost if it did not fit in memory as MP3; it is now kept as it was recorded. Closing the tab while recording saves it too.
+
+## 3.6.0
+
+### Added
+
+- A pencil case instead of a toolbar: the pens hang from the top edge drawn as what they are, in the ink they carry, and the one in use sits lower than the rest. Five inks stay at hand beside them; the first is always readable on the paper you are using, the others are yours to change.
+- **Ctrl+K** lists every action by name, with its shortcut.
+- A blank page offers four starting points: Cornell notes, a mind map, a week and a problem. Writing straight over them works as on any other page.
+- Three more papers: Cornell, isometric and music staves. They are printed in the PDF too.
+- Pages show a thumbnail of what is on them, can be dragged into order and duplicated, and any page or selection can be copied or saved as a PNG.
+- Revision sessions: NoteLens goes through the covered cards one by one, across pages, and brings each back after 1, 3, 7, 16, 35 and 80 days depending on how well you know it. The button shows how many are due today.
+- Tables work things out: `=sum(B2:B6)`, `=avg`, `=max`, `=min`, `=count` and sums such as `=B2*C2`, with their Spanish names as well. Columns sort in either direction, keeping the header and the total in place, and a table can be copied as Markdown.
+- A selection can be aligned, spread out evenly, and sent to the front or the back.
+
+### Improved
+
+- Every bar, panel, menu and dialog takes its colours from the paper: light controls on light paper and dark ones on a blackboard, whatever the Obsidian theme.
+- The side bars show what each button is called as you pass over it. On a phone, **+** and **…** open sheets where every tool has its name.
+- The chart type is chosen from its picture.
+- A narrow board, as beside the Obsidian sidebar, keeps its panels at their own size instead of stretching them.
+
+### Fixed
+
+- Covered cards, the colour of a table and its shaded rows were lost when the board was opened again.
+- A table with more than 30 rows lost the rest when the board was opened again.
+
+## 3.5.1
+
+### Fixed
+
+- A board moved to a window of its own ("Move to new window") works there: pen, keyboard shortcuts, dragging, floating panels and resizing used to stay behind in the main window.
+- Undo, recolouring a table or turning a page no longer takes an embedded Word or PowerPoint back to its last saved version while you were typing in it. PDFs, charts and documents are also let go on each repaint instead of piling up in memory until the board was closed.
+- Word and PowerPoint: a save that fails is tried again on its own, closing the tab during a save no longer drops the last words, and sending the app to the background saves at once. If the file changed elsewhere, what you wrote is kept in a "(conflict …)" copy when you close it instead of being lost.
+- A board whose save fails is saved again by itself as soon as the disk allows it.
+- Undoing the first change on a board made with an old version of NoteLens no longer brings the old format back into it.
+- A board opened while a sync tool was halfway through it opens by itself when the rest arrives, and one that was still empty is never written over the version on its way.
+- The calculator could ignore the first key pressed after dragging it.
+- New boards, recordings and exports are named with your local date; after midnight in Spain they were getting the day before.
+
+### Changed
+
+- Development dependencies updated: `npm audit` reports no known vulnerabilities.
+
 ## 3.5.0
 
 ### Added

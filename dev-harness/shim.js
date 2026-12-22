@@ -15,9 +15,19 @@
 		return el;
 	}
 	const P = Element.prototype;
-	P.createEl = function (tag, o) { const el = document.createElement(tag); applyOpts(el, o); this.appendChild(el); return el; };
+	P.createEl = function (tag, o) { const el = this.ownerDocument.createElement(tag); applyOpts(el, o); this.appendChild(el); return el; };
 	P.createDiv = function (o) { return this.createEl("div", o); };
 	P.createSpan = function (o) { return this.createEl("span", o); };
+	// Obsidian tells an element when "Move to new window" takes it to another window; a run fires it with __migrate.
+	P.onWindowMigrated = function (fn) { (this.__migrated ||= []).push(fn); return () => { this.__migrated = this.__migrated.filter(x => x !== fn); }; };
+	window.__migrate = (el, win) => { win.document.body.appendChild(el); for (const node of [el, ...el.querySelectorAll("*")]) for (const fn of node.__migrated ?? []) fn(win); };
+	// Every window has its own Element: a popout gets the same helpers Obsidian gives it.
+	window.__installDom = (win) => {
+		for (const name of ["Node", "Element", "DocumentFragment"]) for (const key of Object.keys(window[name].prototype)) {
+			const own = Object.getOwnPropertyDescriptor(window[name].prototype, key);
+			if (typeof own?.value === "function" && !(key in win[name].prototype)) win[name].prototype[key] = own.value;
+		}
+	};
 	P.setText = function (t) { this.textContent = t; return this; };
 	P.empty = function () { while (this.firstChild) this.removeChild(this.firstChild); return this; };
 	P.addClass = function (...c) { this.classList.add(...c.flatMap(x => x.split(" ").filter(Boolean))); return this; };
@@ -29,7 +39,7 @@
 	P.detach = function () { this.remove(); };
 	P.setCssStyles = function (styles) { for (const k in styles) this.style[k] = styles[k]; };
 	P.createSvg = function (tag, o) { const el = document.createElementNS("http://www.w3.org/2000/svg", tag); const cls = typeof o === "string" ? o : o && o.cls; if (o && typeof o === "object") { if (o.attr) for (const k in o.attr) el.setAttribute(k, String(o.attr[k])); if (o.text) el.textContent = o.text; } if (cls) el.classList.add(...(Array.isArray(cls) ? cls : [cls])); this.appendChild(el); return el; };
-	Node.prototype.instanceOf = function (type) { return this instanceof type; };
+	Node.prototype.instanceOf = function (type) { const win = this.ownerDocument?.defaultView; return this instanceof type || (!!win && typeof win[type.name] === "function" && this instanceof win[type.name]); };
 	P.setCssProps = function (props) { for (const k in props) this.style.setProperty(k, props[k]); };
 	P.appendText = function (t) { this.appendChild(document.createTextNode(t)); return this; };
 	P.show = function () { this.style.display = ""; };

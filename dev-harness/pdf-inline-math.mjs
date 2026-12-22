@@ -14,7 +14,7 @@ fs.mkdirSync(shots, { recursive: true });
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const browser = await puppeteer.launch({
-	executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe",
+	executablePath: process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",
 	headless: true,
 	args: ["--allow-file-access-from-files", "--disable-web-security", "--hide-scrollbars"],
 	defaultViewport: { width: 1400, height: 900, deviceScaleFactor: 1 }

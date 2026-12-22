@@ -1,3 +1,5 @@
+import { mountAudioPlayer } from "./audio-player";
+import { windowOf } from "./windows";
 import { App, FuzzySuggestModal, Menu, Modal, Notice, Setting, TFile, setIcon } from "obsidian";
 import * as pdfjsLib from "pdfjs-dist";
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
@@ -230,10 +232,7 @@ export function renderEmbedFrame(host: EmbedHost, layer: HTMLElement, embed: Emb
 		const file = host.app.vault.getFileByPath(embed.src);
 		if (file instanceof TFile) {
 			if (embed.kind === "audio") {
-				const audio = body.createEl("audio", { cls: "notelens-audio-player" });
-				audio.src = host.app.vault.getResourcePath(file);
-				audio.controls = true;
-				audio.preload = "metadata";
+				frameCleanups.push(mountAudioPlayer(host.app, file, body));
 			} else {
 				const video = body.createEl("video");
 				video.src = host.app.vault.getResourcePath(file);
@@ -692,19 +691,20 @@ function mountLooseImage(host: EmbedHost, layer: HTMLElement, embed: Embed): voi
 		const origW = embed.w;
 		const scale = currentScale(wrap);
 
+		const win = windowOf(handle);
 		const onMove = (ev: PointerEvent) => {
 			embed.w = Math.max(80, origW + (ev.clientX - startX) / scale);
 			wrap.style.width = `${embed.w}px`;
 			host.onEmbedChanged();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
+			win.removeEventListener("pointermove", onMove);
+			win.removeEventListener("pointerup", onUp);
 			host.onEmbedChanged();
 			host.onDragEnd();
 		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
+		win.addEventListener("pointermove", onMove);
+		win.addEventListener("pointerup", onUp);
 	});
 }
 
@@ -902,7 +902,8 @@ async function mountOfficeFrame(host: EmbedHost, layer: HTMLElement, embed: Embe
 	setupFrameResize(host, frame, embed);
 	// Scrolling inside the page belongs to the page, not to the board under it.
 	root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
-	host.registerCleanup?.(() => { setExpanded(false); for (const fn of cleanups) fn(); });
+	let gone = false;
+	host.registerCleanup?.(() => { gone = true; setExpanded(false); for (const fn of cleanups) fn(); });
 
 	const file = host.app.vault.getFileByPath(embed.src);
 	if (!(file instanceof TFile)) {
@@ -911,7 +912,8 @@ async function mountOfficeFrame(host: EmbedHost, layer: HTMLElement, embed: Embe
 	}
 	const api: OfficeHostApi = {
 		app: host.app,
-		registerCleanup: (fn) => cleanups.push(fn),
+		// The frame can go while the file is still being read.
+		registerCleanup: (fn) => { if (gone) fn(); else cleanups.push(fn); },
 		openExternal: (path) => host.openVaultFile(path),
 		expand: (on) => { setExpanded(on); return expanded === on; },
 		initialSlide: embed.officeSlide,
@@ -950,6 +952,7 @@ function setupFrameResize(host: EmbedHost, frame: HTMLElement, embed: Embed): vo
 		const origH = embed.h;
 		const scale = currentScale(frame);
 
+		const win = windowOf(handle);
 		const onMove = (ev: PointerEvent) => {
 			embed.w = Math.max(MIN_W, origW + (ev.clientX - startX) / scale);
 			embed.h = Math.max(MIN_H, origH + (ev.clientY - startY) / scale);
@@ -958,13 +961,13 @@ function setupFrameResize(host: EmbedHost, frame: HTMLElement, embed: Embed): vo
 			host.onEmbedChanged();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
+			win.removeEventListener("pointermove", onMove);
+			win.removeEventListener("pointerup", onUp);
 			host.onEmbedChanged();
 			host.onDragEnd();
 		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
+		win.addEventListener("pointermove", onMove);
+		win.addEventListener("pointerup", onUp);
 	});
 }
 

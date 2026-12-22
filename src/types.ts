@@ -112,6 +112,9 @@ export interface TextRun {
 	mark?: string;
 }
 
+/** A revision card: how many times in a row it was known, and when it is due (ms). */
+export interface StudyState { level: number; due: number }
+
 export interface TextBox {
 	id: string;
 	/** Notebook page that owns this text box. */
@@ -146,6 +149,8 @@ export interface TextBox {
 	variant?: "text" | "code" | "math";
 	/** Covered for revision: shown blurred until tapped, like a flashcard. */
 	cover?: boolean;
+	/** How well a covered card is known and when it should be asked again. */
+	study?: StudyState;
 	language?: string;
 	/** Set once the language was chosen by hand or by a fence: guessing stops there. */
 	languagePinned?: boolean;
@@ -153,6 +158,13 @@ export interface TextBox {
 	codeWrap?: boolean;
 	/** Lines of a code block singled out, 1-based, to point at what matters. */
 	codeMarks?: number[];
+}
+
+function sanitizeStudy(raw: unknown): StudyState | undefined {
+	const source = asObject(raw);
+	const level = asNumber(source?.level), due = asNumber(source?.due);
+	if (level === undefined || due === undefined) return undefined;
+	return { level: Math.min(Math.max(Math.round(level), 0), 6), due };
 }
 
 /** Marked code lines read back from disk: whole positive numbers, in order, deduplicated. */
@@ -293,7 +305,7 @@ export interface Embed {
 	captionSrc?: string;
 }
 
-export type BackgroundPattern = "dots" | "grid" | "lines" | "margin" | "blank";
+export type BackgroundPattern = "dots" | "grid" | "lines" | "margin" | "blank" | "cornell" | "isometric" | "music";
 /** Spacing of the dots, lines or grid cells of the page. */
 export type GridSize = "small" | "medium" | "large";
 
@@ -464,7 +476,7 @@ export function migrateDocument(raw: unknown): OneNoteDocument {
 				page.viewTransform = { x: vx, y: vy, scale: Math.min(Math.max(vscale, 0.15), 4) };
 			}
 			const legacyMargin = source.background === "margin";
-			const background = asOneOf(source.background, ["dots", "grid", "lines", "margin", "blank"] as const);
+			const background = asOneOf(source.background, ["dots", "grid", "lines", "margin", "blank", "cornell", "isometric", "music"] as const);
 			if (background) page.background = legacyMargin ? "lines" : background;
 			page.marginEnabled = source.marginEnabled === true || legacyMargin;
 			page.backgroundColor = asHexColor(source.backgroundColor) ?? page.backgroundColor;
@@ -612,6 +624,8 @@ export function migrateDocument(raw: unknown): OneNoteDocument {
 			autoWidth: t.autoWidth === true,
 			rotation: asNumber(t.rotation),
 			variant: t.variant === "code" || t.variant === "math" ? t.variant : "text",
+			cover: t.cover === true || undefined,
+			study: sanitizeStudy(t.study),
 			language: asString(t.language)?.slice(0, 32),
 			languagePinned: t.languagePinned === true || undefined,
 			codeWrap: t.codeWrap === true || undefined,
@@ -624,8 +638,8 @@ export function migrateDocument(raw: unknown): OneNoteDocument {
 		const tx = asNumber(table?.x), ty = asNumber(table?.y);
 		if (!table || tx === undefined || ty === undefined) continue;
 		const rawRows = asNumber(table.rows), rawCols = asNumber(table.cols);
-		const rows = rawRows !== undefined ? Math.min(Math.max(Math.round(rawRows), 1), 30) : 3;
-		const cols = rawCols !== undefined ? Math.min(Math.max(Math.round(rawCols), 1), 20) : 3;
+		const rows = rawRows !== undefined ? Math.min(Math.max(Math.round(rawRows), 1), 60) : 3;
+		const cols = rawCols !== undefined ? Math.min(Math.max(Math.round(rawCols), 1), 24) : 3;
 		const sourceCells = asArray(table.cells);
 		const cells = Array.from({ length: rows }, (_, row) => {
 			const sourceRow = asArray(sourceCells[row]);
@@ -642,7 +656,9 @@ export function migrateDocument(raw: unknown): OneNoteDocument {
 			title: asString(table.title)?.trim().slice(0, 80),
 			rotation: asNumber(table.rotation),
 			colWidths: asSizes(table.colWidths, cols),
-			rowHeights: asSizes(table.rowHeights, rows)
+			rowHeights: asSizes(table.rowHeights, rows),
+			color: asString(table.color)?.slice(0, 16),
+			striped: table.striped === false ? false : undefined
 		});
 	}
 
@@ -706,7 +722,7 @@ export function migrateDocument(raw: unknown): OneNoteDocument {
 	}
 
 	const legacyMargin = root.background === "margin";
-	const background = asOneOf(root.background, ["grid", "lines", "blank"] as const);
+	const background = asOneOf(root.background, ["grid", "lines", "blank", "cornell", "isometric", "music"] as const);
 	if (background) doc.background = background;
 	else if (legacyMargin) doc.background = "lines";
 

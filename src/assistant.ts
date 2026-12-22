@@ -1,3 +1,4 @@
+import { windowOf } from "./windows";
 import { Notice, requestUrl, setIcon } from "obsidian";
 import { CAT_SPRITES } from "./cat-sprites";
 import { LocalStudyTool, runLocalStudyTool } from "./local-intelligence";
@@ -760,6 +761,7 @@ export function createAssistantPet(host: AssistantHost, container: HTMLElement):
 		const grabX = event.clientX - size.left;
 		const grabY = event.clientY - size.top;
 		dragMoved = false;
+		const win = windowOf(pet);
 		const onMove = (move: PointerEvent) => {
 			if (Math.abs(move.clientX - event.clientX) + Math.abs(move.clientY - event.clientY) < 4) return;
 			dragMoved = true;
@@ -772,8 +774,8 @@ export function createAssistantPet(host: AssistantHost, container: HTMLElement):
 			if (open) placePanelNearPet();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove, true);
-			window.removeEventListener("pointerup", onUp, true);
+			win.removeEventListener("pointermove", onMove, true);
+			win.removeEventListener("pointerup", onUp, true);
 			pet.removeClass("is-dragging");
 			if (!dragMoved) return;
 			const size2 = pet.getBoundingClientRect();
@@ -784,8 +786,8 @@ export function createAssistantPet(host: AssistantHost, container: HTMLElement):
 			panel.addClass("is-anchored");
 			say("Aquí estoy bien", 1600);
 		};
-		window.addEventListener("pointermove", onMove, true);
-		window.addEventListener("pointerup", onUp, true);
+		win.addEventListener("pointermove", onMove, true);
+		win.addEventListener("pointerup", onUp, true);
 	});
 
 	// ------------------------------------------------------------ chat panel

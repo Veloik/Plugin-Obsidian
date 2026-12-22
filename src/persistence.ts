@@ -2,6 +2,8 @@ import { App, TFile } from "obsidian";
 import { OneNoteDocument } from "./types";
 
 const SAVE_DEBOUNCE_MS = 350;
+/** After a failed write: soon at first, then less and less often. */
+const RETRY_MS = [2_000, 5_000, 15_000, 60_000];
 
 /**
  * Debounced writer: coalesces bursts of mutations into a single vault write
@@ -13,6 +15,9 @@ export class PersistenceManager {
 	private revision = 0;
 	private writeQueue: Promise<void> = Promise.resolve();
 	private lastPayload: string | null = null;
+	/** Whether lastPayload is this manager's own writing, and so a document in the current format. */
+	private ownPayload = false;
+	private failures = 0;
 
 	constructor(
 		private app: App,
@@ -29,6 +34,7 @@ export class PersistenceManager {
 	 */
 	prime(payload: string | null): void {
 		this.lastPayload = payload;
+		this.ownPayload = false;
 	}
 
 	lastWritten(): string | null {
@@ -44,6 +50,8 @@ export class PersistenceManager {
 		if (this.timer !== null) window.clearTimeout(this.timer);
 		this.timer = null;
 		this.dirty = false;
+		this.failures = 0;
+		this.ownPayload = false;
 		this.lastPayload = null;
 		this.revision++;
 	}
@@ -61,10 +69,12 @@ export class PersistenceManager {
 	/**
 	 * The last written payload when it still matches the document, so undo
 	 * snapshots can reuse it instead of serializing everything again on each
-	 * pen-down. Every mutation calls scheduleSave, which marks it stale.
+	 * pen-down. Every mutation calls scheduleSave, which marks it stale. What
+	 * was merely read does not count: it can be a board from an older version,
+	 * and undoing back to it would bring the old format into the open one.
 	 */
 	currentPayload(): string | null {
-		return this.dirty ? null : this.lastPayload;
+		return this.dirty || !this.ownPayload ? null : this.lastPayload;
 	}
 
 	async flush(doc: OneNoteDocument): Promise<boolean> {
@@ -103,10 +113,20 @@ export class PersistenceManager {
 				// The file now holds this payload whatever happened meanwhile; only
 				// the dirty flag depends on nothing having changed since.
 				this.lastPayload = payload;
+				this.ownPayload = true;
+				this.failures = 0;
 				if (revision === this.revision) this.dirty = false;
 			} catch (e) {
 				console.error("NoteLens: error saving file", e);
-				this.onError(e);
+				// Said once per breakdown; the retries that follow are silent.
+				if (this.failures === 0) this.onError(e);
+				const wait = RETRY_MS[Math.min(this.failures++, RETRY_MS.length - 1)];
+				if (this.dirty && this.timer === null) {
+					this.timer = window.setTimeout(() => {
+						this.timer = null;
+						void this.writeNow(doc);
+					}, wait);
+				}
 			}
 		};
 		this.writeQueue = this.writeQueue.then(job, job);

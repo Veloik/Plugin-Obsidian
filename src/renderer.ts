@@ -1,3 +1,4 @@
+import { windowOf } from "./windows";
 import { PenStyle, Shape, Stroke, StrokePoint, ViewTransform } from "./types";
 
 const nibOf = (stroke: Stroke): PenStyle => stroke.type === "highlighter" ? "marker" : (stroke.style ?? "ballpoint");
@@ -159,12 +160,20 @@ export class CanvasRenderer {
 		this.ctx = ctx;
 	}
 
+	/** For a picture rather than the screen: exactly this many pixels per unit. */
+	resizeExact(width: number, height: number, ratio: number): void {
+		this.dpr = ratio;
+		this.canvas.width = Math.max(1, Math.round(width * ratio));
+		this.canvas.height = Math.max(1, Math.round(height * ratio));
+		this.canvas.setCssStyles({ width: `${width}px`, height: `${height}px` });
+	}
+
 	resize(viewportW: number, viewportH: number): void {
 		// Hidden panes and keyboard transitions can briefly report zero. Keep the
 		// last usable bitmap until layout settles instead of discarding the ink.
 		if (!Number.isFinite(viewportW) || !Number.isFinite(viewportH) || viewportW <= 0 || viewportH <= 0) return;
 		// Bound both dimensions and total memory (including the live snapshot).
-		this.dpr = Math.min(window.devicePixelRatio || 1, 4096 / viewportW, 4096 / viewportH, Math.sqrt(8_000_000 / (viewportW * viewportH)));
+		this.dpr = Math.min(windowOf(this.canvas).devicePixelRatio || 1, 4096 / viewportW, 4096 / viewportH, Math.sqrt(8_000_000 / (viewportW * viewportH)));
 		const width = Math.max(1, Math.floor(viewportW * this.dpr));
 		const height = Math.max(1, Math.floor(viewportH * this.dpr));
 		if (this.canvas.width !== width || this.canvas.height !== height) {
@@ -212,6 +221,14 @@ export class CanvasRenderer {
 		const made: StrokeBounds = { pts, n: pts.length, fx: first.x, fy: first.y, lx: last.x, ly: last.y, mx: mid.x, my: mid.y, minX, minY, maxX, maxY };
 		this.bounds.set(stroke, made);
 		return made;
+	}
+
+	/** Whether a circle can touch a stroke at all, by its box: what the rubber asks of every stroke. */
+	nearStroke(stroke: Stroke, x: number, y: number, radius: number): boolean {
+		const b = this.strokeBounds(stroke);
+		if (!b) return false;
+		const r = radius + stroke.width;
+		return x >= b.minX - r && x <= b.maxX + r && y >= b.minY - r && y <= b.maxY + r;
 	}
 
 	/** The part of the board the canvas shows, in board coordinates. */
@@ -462,7 +479,7 @@ export class CanvasRenderer {
 		// paint it once per frame.
 		this.livePending = { stroke, vt };
 		if (this.liveFrame) return;
-		this.liveFrame = window.requestAnimationFrame(() => {
+		this.liveFrame = windowOf(this.canvas).requestAnimationFrame(() => {
 			this.liveFrame = 0;
 			const next = this.livePending;
 			this.livePending = null;
@@ -494,7 +511,7 @@ export class CanvasRenderer {
 	renderAllLive(strokes: Stroke[], shapes: Shape[], vt: ViewTransform): void {
 		this.livePendingAll = { strokes, shapes, vt };
 		if (this.liveAllFrame) return;
-		this.liveAllFrame = window.requestAnimationFrame(() => {
+		this.liveAllFrame = windowOf(this.canvas).requestAnimationFrame(() => {
 			this.liveAllFrame = 0;
 			const next = this.livePendingAll;
 			this.livePendingAll = null;
@@ -504,12 +521,12 @@ export class CanvasRenderer {
 
 	/** Drops the live snapshot once the stroke in progress is finished or cancelled. */
 	endLive(): void {
-		if (this.liveAllFrame) window.cancelAnimationFrame(this.liveAllFrame);
+		if (this.liveAllFrame) windowOf(this.canvas).cancelAnimationFrame(this.liveAllFrame);
 		this.liveAllFrame = 0;
 		this.livePendingAll = null;
 		// Any frame still owed would paint a stroke that no longer exists over
 		// whatever is drawn next.
-		if (this.liveFrame) window.cancelAnimationFrame(this.liveFrame);
+		if (this.liveFrame) windowOf(this.canvas).cancelAnimationFrame(this.liveFrame);
 		this.liveFrame = 0;
 		this.livePending = null;
 		this.liveBase = null;

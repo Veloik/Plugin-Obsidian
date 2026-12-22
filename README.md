@@ -1,163 +1,108 @@
 # NoteLens
 
-An infinite canvas for Obsidian, built for taking notes with a stylus.
-Lienzo infinito para Obsidian, pensado para tomar apuntes con lápiz.
+A notebook to study in, inside Obsidian: an infinite page for the stylus, with tables, formulas,
+documents and revision built in.
+Un cuaderno para estudiar dentro de Obsidian: una página infinita para el lápiz, con tablas,
+fórmulas, documentos y repaso.
 
-**[English](#english) · [Español](#español)**
-
-[![NoteLens in 93 seconds / NoteLens en 93 segundos](assets/notelens-promo.jpg)](assets/notelens-promo.mp4)
-
-*Recorded from the plugin itself: floating tool popovers, handwriting to text and to LaTeX, draw-and-hold shapes, tables, embedded Word documents, charts, live Settings Studio, revision cards, handwriting search and ink replay. Grabado con el propio plugin.*
+**[English](#english) · [Español](#español)** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Veloik/Plugin-Obsidian/releases)
 
 ---
 
 ## English
 
-NoteLens turns a note into an infinite whiteboard: vector ink that follows the pressure of
-your stylus, palm rejection, tags you can drop on the page, PDFs rendered on the canvas to
-write on top of, videos, tables and formulas. It is modelled on OneNote, which is what most
-people who study with a tablet are used to, and it keeps everything inside your vault.
+[![Watch the video in English](assets/notelens-promo.jpg)](assets/notelens-promo.mp4)
 
-### Ink
+*[Watch the video](assets/notelens-promo.mp4): 79 seconds, filmed from the plugin itself.*
 
-Pressure changes the thickness, strokes are smoothed with quadratic curves and coalesced
-pointer events, and the canvas renders at `devicePixelRatio` so ink stays sharp at any zoom.
-Fingers pan by default and the stylus draws; touch drawing can be turned on for people
-without a pen. The back of the stylus erases, whatever tool is selected.
+| | |
+|---|---|
+| ![A page of notes with ink, a table, a chart, a formula and tags](assets/notelens-page.jpg) | ![Choosing a paper](assets/notelens-paper.jpg) |
+| ![A tag with a drawing inside](assets/notelens-tag.jpg) | ![Handwriting read as a formula](assets/notelens-formula.jpg) |
 
-Five nibs behave differently — ballpoint, pencil, fountain pen, marker and brush — plus a
-highlighter, shapes, text and a lasso. The eraser works either way: whole stroke, or cutting
-only the part you pass over, splitting what is left into pieces. Undo and redo keep 100
-steps. Shortcuts: `V` select · `P` pen · `H` highlighter · `E` eraser · `T` text · `S` shapes.
+### Install
 
-The highlighter lays down the print of a flat felt tip: one even band, the same width
-whichever way you swipe, slanted at both ends the way a real marker leaves them, and
-deepening where two strokes cross instead of washing out.
+In Obsidian: **Settings › Community plugins › Browse**, search for **NoteLens**, install and
+enable it. Then run **Create a new board** from the command palette, or use the ribbon icon.
 
-Handwriting can become typed text, as in OneNote: select it and press the **T** in the
-selection bar. The words are read on the device, line by line, with their spaces and capitals;
-a word you already use in the vault — a note's name, a heading — wins over a look-alike that
-is not a word. Ctrl+Z brings the ink back. Right-click the board and choose **Replay the ink**
-to watch the page being written again stroke by stroke, with pause, a progress bar and 1×, 2×
-or 4× speed. Ctrl+F searches handwriting as well as typed text, forgiving accents and a
-misread letter. Draw a circle, rectangle, triangle, diamond, line or arrow and hold the pen
-still for a moment before lifting it, and it becomes the clean shape. Select an answer or a
-formula and press the eye to cover it for revision: it stays frosted under "Tap to see" until
-you tap it, like a flashcard among your notes.
+By hand: download `main.js`, `manifest.json` and `styles.css` from the latest
+[release](https://github.com/Veloik/Plugin-Obsidian/releases), put them in
+`<your-vault>/.obsidian/plugins/notelens/`, reload Obsidian and enable NoteLens.
 
-Tables take one of six colours, shade alternate rows, grow with what is written in them, and
-Tab moves through the cells, adding a row at the end.
+It works on Windows, macOS, Linux, iPad, iPhone and Android, in English and Spanish, and needs
+Obsidian 1.8.7 or later. It is free, and only translating and web videos need a connection.
 
-Text boxes are edited as they will look, and take eleven typefaces. Select a word and make it
-bold, italic, underlined, struck through, highlighted or code, give it its own colour or its
-own highlight tint, from the floating bar or with Ctrl+B, Ctrl+I and Ctrl+U — and see it as
-you type. The words are also kept as plain Markdown (`**así**`, `==así==`), so the note still
-reads as text everywhere else.
+### What you can do
 
-### Formulas
+**Write by hand.** Five nibs (ballpoint, pencil, fountain pen, marker, brush) and a felt-tip
+highlighter, drawn as real pens in the ink they carry. Pressure changes the line, the palm is
+ignored, fingers pan and the back of the stylus erases. Five inks stay at hand; the first one
+always reads on the paper in use. Draw a circle, a rectangle, a triangle or an arrow, hold still for
+a moment, and it becomes the clean shape.
 
-The formula button opens one dialog with two ways in. Write the equation by hand and it is
-read from the vector strokes — fractions, roots, sums, integrals, superscripts and
-subscripts, with the shape of the layout taken into account rather than the pixels. Or
-switch to the keyboard tab and type it, with a palette of about eighty symbols grouped by
-subject. Both write into the same notation field and the same live preview, so you can start
-with the pen and finish typing.
+**Erase without surprises.** The eraser is a ring that shows exactly what it covers, and the stroke
+that would go turns pale before you touch it. Erase whole strokes, only what you pass over, or the
+highlighter alone.
 
-The notation is the one you would use on a calculator: `x^2/2 + sqrt(x)`, `sum_(i=1)^n i`,
-`int_0^1 x^2 dx`, `[[a,b],[c,d]]`, `((n),(k))`, `{(x, x>=0), (-x, x<0):}`. Symbols from a
-maths keyboard (π √ ∫ ≤ ∞ α, x², a₁, x̄) are understood as well, and plain LaTeX passes
-through untouched. `$x^2$` inside any text box is typeset in place.
+**Turn ink into text and formulas.** Select your handwriting and press **T** for typed text or **Σ**
+for LaTeX. Fractions, roots, sums, integrals and exponents are read on your device. You can also
+type formulas as on a calculator: `x^2/2 + sqrt(x)`, `int_0^1 x^2 dx`, or plain LaTeX.
 
-Exporting to PDF draws each formula as it appears on the board, not as its source, and
-lightens nothing: white ink on a dark board comes out dark on the white page.
+**Make tables that do the sums.** `=sum(B2:B6)`, `=avg(B2:B6)`, `=max`, `=min`, `=count` or
+`=B2*C2`. Columns are letters and rows are numbers, counting the header. Sort by a column, add its
+total, turn the table into a chart or copy it as Markdown.
 
-### Local model
+**Tag what matters.** Important, Question, Key idea, Task and Floating note. Each tag holds text,
+images and a drawing of its own, shown when you pass over it. Tasks have steps to tick, typed or
+handwritten, and a summary lists everything in the notebook with what is still pending.
 
-Nothing on the board needs one. A local model is optional and used only for translating
-without quotas, talking to Ollama or LM Studio on your own machine; the settings say which
-model suits the memory you have and report what they found when you test the connection.
+**Revise.** Cover an answer with the eye button and the cap button goes through your cards, bringing
+each one back after 1, 3, 7, 16, 35 or 80 days, depending on how many times in a row you knew it.
 
-### Tags
+**Record the lesson.** The recorder shrinks to a strip while you write. The sound stays on the page
+with its wave, 10 seconds back and up to 2× speed.
 
-Important, Question, Key idea, Task and Floating note, one click each. Every tag carries its
-own title and a small board where you can write, draw, paste or upload images and move them
-around. A Task keeps a checklist whose steps can themselves be handwritten, with individual
-state and visible progress. There is a summary of every tag on the notebook, with filters,
-what is still pending, and a jump to the page each one lives on.
+**Bring your documents.** PDFs to write on, Word (`.docx`) and PowerPoint (`.pptx`) files edited in
+place and saved in their own format, EPUB books, images, videos, code blocks and charts.
 
-### PDFs and video
+**Choose your paper.** Plain, dots, grid, lines, Cornell, isometric or music staves, in any colour.
+A blank page offers Cornell notes, a mind map, a week or a problem to start from.
 
-PDFs from your vault are rendered with pdf.js in two shapes you choose when inserting: a
-compact viewer with page-by-page navigation, or the whole document stacked in a scroll and
-rendered lazily, which is the one for filling in exercises with the stylus on top.
+**Keep it all together.** One file holds many pages, with thumbnails to drag into order, bookmarks
+and an infinite canvas from 15% to 400%. **Ctrl+K** finds any action by its name and **Ctrl+F** also
+searches your handwriting. Export to PDF or PNG, or replay the ink stroke by stroke.
 
-Videos from YouTube, TikTok, Instagram, X, Vimeo, Dailymotion, Streamable, Loom and Facebook
-embed as frames, as do local files. Every frame can be dragged and resized, and remembers
-where it was and on which page.
+### Shortcuts
 
-### Word & PowerPoint
+| Key | Action | Key | Action |
+|---|---|---|---|
+| `V` | Select | `Ctrl+K` | Every action, by name |
+| `P` | Pen | `Ctrl+F` | Search, handwriting included |
+| `H` | Highlighter | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `E` | Eraser | `Ctrl+D` | Duplicate |
+| `T` | Text | `Shift` + pen | Straight line |
+| `S` | Shapes | `Alt` + drag | Move the page |
 
-`.docx` documents and `.pptx` presentations open both directly on the board and in dedicated
-vault tabs. Edit Word pages with friendly heading styles, lists, tables, images, links,
-Ctrl+B/I/U shortcuts and inline formatting; edit PowerPoint slides with layouts, object handles,
-speaker notes, transitions and presentation mode. Changes save cleanly back to the native Office
-files in your vault.
+### Your files
 
-### Charts & Workspace Polish
+A board is a `.notelens` file in your vault: plain JSON, readable and easy to keep in Git. It syncs
+like any other file, with Obsidian Sync, Syncthing, iCloud Drive, Remotely Save or Self-hosted
+LiveSync. If it changes on another device while you have it open, NoteLens merges both versions
+element by element. With Obsidian Sync, turn on **Sync all other types**, or the boards will stay on
+the device that made them.
 
-Insert bar, line, area, pie, scatter and mathematical function plots — or turn a board table
-into a chart with one click. Charts automatically adapt their palette when switching between
-dark chalkboard and light paper via the in-board background panel. The floating toolbars,
-live pen/highlighter/eraser previews, and Obsidian's Settings Studio (with category tabs and a
-live mini-board preview) keep every adjustment visual and immediate.
+### Privacy
 
-### The notebook
+Formula recognition and everything drawn on the canvas runs locally. Translation is the one
+thing that goes out by default: the text you translate is sent to free public endpoints that
+need no key and impose no quota (Google's `translate_a` services, with MyMemory as a last
+resort), which is what makes it answer in well under a second. Turning on "translate only on
+your computer" sends nothing anywhere — a local model does the work instead, more slowly, and
+it talks only to the server you configure, normally Ollama or LM Studio on `127.0.0.1`.
+Embedded videos do load from whichever provider you embedded.
 
-One file holds many pages: create, rename, reorder and delete them, each with its own camera
-and paper. Bookmarks store the page as well, so opening one switches page and restores the
-exact area and zoom. The background can be dotted, gridded, ruled or plain, with paper
-colours from blackboard to sepia.
-
-Paste the path of a note, a board or a PDF from this vault and the board shows its card
-rather than the address: the full path from the file explorer, a path relative to the vault,
-a `[[wikilink]]` and `obsidian://` links all work.
-
-Zoom runs from 15 % to 400 % with the wheel or two fingers, and panning is unbounded. Saving
-is debounced at 350 ms through a write queue, with a flush on close so a fast exit cannot
-lose the last stroke. Files are `.notelens` JSON: readable, diffable, versionable with Git,
-and the older `.onenote` files are migrated automatically.
-
-### Between devices
-
-A board is a file in your vault, so whatever syncs the vault syncs the boards: Obsidian
-Sync, Syncthing, iCloud Drive, Remotely Save, Self-hosted LiveSync or a git pull. NoteLens
-keeps an open board safe while that happens. When the file changes under it, the view takes
-the new version in and keeps your camera where it was; if you had unsaved strokes, they are
-merged element by element with what arrived, so neither side overwrites the other. A save
-never replaces a version of the file this device did not write. Sync tools that cannot merge
-leave a second file next to the board (Syncthing's `.sync-conflict-…`, Dropbox's
-`(conflicted copy)` and their Spanish equivalents); NoteLens notices them, offers to fold
-them into the board with one button and moves the copy to the trash afterwards.
-
-With Obsidian Sync, turn on **Sync all other types** under Vault configuration, otherwise
-`.notelens` files stay on the device that made them. Syncthing, iCloud and Remotely Save
-carry them as they are.
-
-### Installing by hand
-
-Download `main.js`, `manifest.json` and `styles.css` from a release whose version matches the
-manifest, put them in `<your-vault>/.obsidian/plugins/notelens/`, reload Obsidian and enable
-NoteLens under Community plugins. The PDF reader is bundled inside `main.js`; there is
-nothing else to copy.
-
-### Languages
-
-The interface ships in English and Spanish and follows Obsidian's own language setting;
-Settings › NoteLens › Language forces one of the two, and open boards update immediately.
-
-Translations live in `src/locales/`, keyed by the Spanish source string, so a missing entry
-falls back to Spanish rather than showing a raw key. Adding a language is one file there and
-one line in `src/i18n.ts`.
+A local model is optional, and only used to translate without the web: NoteLens talks to Ollama or
+LM Studio on your own machine.
 
 ### Handwriting data
 
@@ -178,16 +123,6 @@ projects is used. It is measured on [MathWriting](https://github.com/google-rese
 (CC BY-NC-SA), which is never trained on. `dev-harness/train-ink/` rebuilds the
 model and `dev-harness/formula-bench.mjs` scores whole formulas.
 
-### Privacy
-
-Formula recognition and everything drawn on the canvas runs locally. Translation is the one
-thing that goes out by default: the text you translate is sent to free public endpoints that
-need no key and impose no quota (Google's `translate_a` services, with MyMemory as a last
-resort), which is what makes it answer in well under a second. Turning on "translate only on
-your computer" sends nothing anywhere — a local model does the work instead, more slowly, and
-it talks only to the server you configure, normally Ollama or LM Studio on `127.0.0.1`.
-Embedded videos do load from whichever provider you embedded.
-
 ### Building
 
 ```bash
@@ -206,6 +141,8 @@ Releases are tag-driven: bump with `npm version patch|minor|major`, which keeps
 number and no prefix (`2.4.0`). The workflow publishes the three standard files and signs
 them with a build attestation.
 
+The videos are filmed from the plugin with `node dev-harness/promo-video.mjs en` and `es`.
+
 ### Layout
 
 ```
@@ -218,12 +155,11 @@ src/
   persistence.ts        debounced saving, flush on close
   tools.ts              geometry: hit-testing, eraser cuts
   embeds.ts             PDF, video, audio, images, files
-  hover-note.ts         tag editor: checklist, title, drawing, images
+  hover-note.ts         tag editor: checklist, title, drawing, images; tag-ink.ts, its ink on any paper
   ink-math.ts           geometric recognition of handwritten formulas
   ink-equation.ts       the equation dialog, by hand or typed
   math-palette.ts       the symbol palette both editors share
   asciimath.ts          calculator notation to LaTeX
-  ink-math.ts           handwritten formula to LaTeX: segmentation and layout
   ink-classifier.ts     the symbol network; ink-features.ts, what it sees
   ink-model.ts          its weights (generated)
   features.ts           what is written but not shipped yet
@@ -231,6 +167,14 @@ src/
   local-intelligence.ts summaries, tasks, outlines, flashcards, no models
   assistant.ts          local actions and the optional local chat
   ui.ts                 bars, pages, bookmarks, context menus
+  pen-art.ts            the drawn pens; paper.ts, what each paper prints
+  starters.ts           what a blank page offers to start from
+  command-palette.ts    every action by its name (Ctrl+K)
+  review.ts             when each covered card comes back; review-panel.ts, the session
+  table-formulas.ts     cells that work things out, sorting, Markdown
+  arrange.ts            aligning, spreading out and stacking a selection
+  scene-image.ts        thumbnails and PNG of a page or a selection
+  recorder.ts           the recorder; audio-player.ts, sounds on the board
   i18n.ts               translation, Spanish source as the key
   locales/              catalogues, one file per language
 ```
@@ -243,158 +187,99 @@ MIT — see [LICENSE](LICENSE). Third-party data notices: [NOTICE.md](NOTICE.md)
 
 ## Español
 
-NoteLens convierte una nota en una pizarra infinita: tinta vectorial que responde a la
-presión del lápiz, rechazo de palma, etiquetas que sueltas en la página, PDFs renderizados
-en el lienzo para escribir encima, vídeos, tablas y fórmulas. Está hecho a imagen de
-OneNote, que es a lo que está acostumbrada la gente que estudia con tableta, y todo se queda
-dentro de tu bóveda.
+[![Ver el vídeo en español](assets/notelens-promo-es.jpg)](assets/notelens-promo-es.mp4)
 
-### Tinta
+*[Ver el vídeo](assets/notelens-promo-es.mp4): 79 segundos, grabados con el propio plugin.*
 
-La presión cambia el grosor, los trazos se suavizan con curvas cuadráticas y eventos
-coalesced, y el lienzo se dibuja a `devicePixelRatio`, así que la tinta no se emborrona a
-ningún zoom. Los dedos desplazan y el lápiz dibuja; se puede activar el dibujo táctil para
-quien no tenga lápiz. La punta trasera del lápiz borra, esté seleccionada la herramienta que
-esté.
+| | |
+|---|---|
+| ![Una página de apuntes con tinta, tabla, gráfico, fórmula y etiquetas](assets/notelens-page-es.jpg) | ![Elegir el papel](assets/notelens-paper-es.jpg) |
+| ![Una etiqueta con un dibujo dentro](assets/notelens-tag-es.jpg) | ![Letra a mano leída como fórmula](assets/notelens-formula-es.jpg) |
 
-Cinco puntas con comportamiento propio —bolígrafo, lápiz, pluma, rotulador y pincel—, además
-de subrayador, formas, texto y lazo. La goma funciona de las dos maneras: el trazo entero, o
-cortando solo por donde pasas y dejando los trozos que quedan. Deshacer y rehacer guardan 100
-pasos. Atajos: `V` seleccionar · `P` lápiz · `H` subrayador · `E` goma · `T` texto · `S` formas.
+### Instalación
 
-El subrayador deja la huella de una punta plana de fieltro: una banda uniforme, del mismo
-grosor pases por donde pases, sesgada en los dos extremos como la deja un rotulador de
-verdad, y que se oscurece donde se cruzan dos trazos en lugar de lavarse.
+En Obsidian: **Ajustes › Plugins de la comunidad › Explorar**, busca **NoteLens**, instálalo y
+actívalo. Después ejecuta **Crear nueva pizarra** desde la paleta de comandos, o usa el icono de la
+barra lateral.
 
-La escritura a mano se puede pasar a texto, como en OneNote: la seleccionas y pulsas la **T**
-de la barra de selección. Se lee en el propio equipo, renglón a renglón, con sus espacios y
-mayúsculas, y una palabra que ya usas en la bóveda —el nombre de una nota, un encabezado—
-gana a otra que sólo se le parece. Ctrl+Z devuelve la tinta. Con el botón derecho sobre la
-pizarra, **Reproducir la tinta** vuelve a escribir la página trazo a trazo, con pausa, barra de
-progreso y velocidad 1×, 2× o 4×. Ctrl+F busca también en lo escrito a mano, sin tener en
-cuenta tildes y perdonando una letra mal leída. Dibuja un círculo, un rectángulo, un
-triángulo, un rombo, una línea o una flecha y deja el lápiz quieto un momento antes de
-levantarlo: se convierte en la forma limpia. Selecciona una respuesta o una fórmula y pulsa el
-ojo para taparla y repasar: queda esmerilada bajo «Toca para ver» hasta que la tocas, como una
-tarjeta de memoria entre tus apuntes.
+A mano: descarga `main.js`, `manifest.json` y `styles.css` de la última
+[release](https://github.com/Veloik/Plugin-Obsidian/releases), ponlos en
+`<tu-bóveda>/.obsidian/plugins/notelens/`, recarga Obsidian y activa NoteLens.
 
-Las tablas tienen seis colores, sombrean filas alternas, crecen con lo que escribes y el
-tabulador recorre las celdas, añadiendo una fila al final.
+Funciona en Windows, macOS, Linux, iPad, iPhone y Android, en español e inglés, y necesita Obsidian
+1.8.7 o posterior. Es gratis, y solo traducir y los vídeos de internet necesitan conexión.
 
-Los cuadros de texto se editan tal y como van a quedar, y traen once tipografías.
-Seleccionas una palabra y la pones en negrita, cursiva, subrayada, tachada, resaltada o como
-código, le das su propio color o su propio tinte de resaltado, desde la barra flotante o con
-Ctrl+B, Ctrl+I y Ctrl+U, y lo ves mientras escribes. Las palabras se guardan además como
-Markdown normal —`**así**`, `==así==`—, así que la nota se sigue leyendo como texto en
-cualquier otro sitio.
+### Qué puedes hacer
 
-### Fórmulas
+**Escribir a mano.** Cinco puntas (bolígrafo, lápiz, pluma, rotulador y pincel) y un subrayador de
+fieltro, dibujados como lápices de verdad con la tinta que llevan. La presión cambia el trazo, la
+palma se ignora, los dedos desplazan y la punta trasera del lápiz borra. Hay cinco tintas a mano; la
+primera siempre se lee sobre el papel que uses. Dibuja un círculo, un rectángulo, un triángulo o una
+flecha, espera un instante sin levantar y se convierte en la forma limpia.
 
-El botón de fórmula abre un único diálogo con dos entradas. Escribes la ecuación a mano y se
-lee desde los trazos vectoriales —fracciones, raíces, sumatorios, integrales, superíndices y
-subíndices—, mirando la forma del conjunto y no los píxeles. O cambias a la pestaña de
-teclado y la tecleas, con una paleta de unos ochenta símbolos agrupados por tema. Las dos
-escriben en la misma notación y la misma vista previa, así que puedes empezar con el lápiz y
-terminar tecleando.
+**Borrar sin sorpresas.** La goma es un aro que enseña justo lo que cubre, y el trazo que se iría
+palidece antes de tocarlo. Borra trazos enteros, solo por donde pasas o únicamente el subrayador.
 
-La notación es la de una calculadora: `x^2/2 + sqrt(x)`, `sum_(i=1)^n i`, `int_0^1 x^2 dx`,
-`[[a,b],[c,d]]`, `((n),(k))`, `{(x, x>=0), (-x, x<0):}`. También entiende los símbolos de un
-teclado matemático (π √ ∫ ≤ ∞ α, x², a₁, x̄), y el LaTeX pasa tal cual. Un `$x^2$` dentro de
-cualquier cuadro de texto se compone en el sitio.
+**Pasar la tinta a texto y a fórmulas.** Selecciona tu letra y pulsa **T** para texto o **Σ** para
+LaTeX. Fracciones, raíces, sumatorios, integrales y exponentes se leen en tu equipo. También puedes
+teclear las fórmulas como en una calculadora: `x^2/2 + sqrt(x)`, `int_0^1 x^2 dx`, o LaTeX tal cual.
 
-Al exportar a PDF cada fórmula se dibuja como se ve en la pizarra, no como su código fuente,
-y nada se pierde por el color: la tinta blanca de una pizarra oscura sale oscura sobre el
-papel.
+**Hacer tablas que calculan.** `=suma(B2:B6)`, `=media(B2:B6)`, `=max`, `=min`, `=contar` o `=B2*C2`.
+Las columnas son letras y las filas números, contando el encabezado. Ordena por una columna, añade
+su total, convierte la tabla en gráfica o cópiala como Markdown.
 
-### Modelo local
+**Etiquetar lo que importa.** Importante, Duda, Idea clave, Tarea y Nota flotante. Cada etiqueta
+guarda texto, imágenes y un dibujo propio, que aparecen al pasar por encima. Las tareas tienen pasos
+que marcar, tecleados o a mano, y un resumen reúne todo lo de la libreta con lo que queda pendiente.
 
-Nada de la pizarra lo necesita. El modelo local es opcional y solo se usa para traducir sin
-cuotas, hablando con Ollama o LM Studio en tu propio equipo; los ajustes te dicen qué modelo
-encaja con tu memoria y te cuentan qué encontraron al probar la conexión.
+**Repasar.** Tapa una respuesta con el botón del ojo y el del birrete recorre tus tarjetas, y
+devuelve cada una a los 1, 3, 7, 16, 35 u 80 días según cuántas veces seguidas la hayas sabido.
 
-### Etiquetas
+**Grabar la clase.** La grabadora se encoge a una tira mientras escribes. El audio queda en la página
+con su onda, 10 segundos atrás y velocidad hasta 2×.
 
-Importante, Duda, Idea clave, Tarea y Nota flotante, a un clic cada una. Cada etiqueta lleva
-su propio título y una pizarrita donde escribir, dibujar, pegar o subir imágenes y moverlas.
-Tarea guarda una checklist cuyos pasos pueden estar escritos a mano, con estado individual y
-progreso a la vista. Hay un resumen de todas las etiquetas de la libreta, con filtros, lo que
-queda pendiente y un salto a la página donde vive cada una.
+**Traer tus documentos.** PDF para escribir encima, archivos de Word (`.docx`) y PowerPoint (`.pptx`)
+que se editan ahí mismo y se guardan en su formato, libros EPUB, imágenes, vídeos, bloques de código
+y gráficas.
 
-### PDFs y vídeo
+**Elegir el papel.** Liso, puntos, rejilla, rayas, Cornell, isométrico o pentagrama, en el color que
+quieras. Una página en blanco ofrece apuntes Cornell, un mapa mental, una semana o un problema para
+empezar.
 
-Los PDFs de tu bóveda se renderizan con pdf.js en dos formatos que eliges al insertarlos: un
-visor compacto con navegación página a página, o el documento entero apilado en scroll y
-renderizado de forma perezosa, que es el que sirve para rellenar ejercicios encima con el
-lápiz.
+**Tenerlo todo junto.** Un archivo guarda muchas páginas, con miniaturas que se ordenan arrastrando,
+marcadores y un lienzo infinito del 15 % al 400 %. **Ctrl+K** encuentra cualquier acción por su nombre
+y **Ctrl+F** busca también en tu letra. Exporta a PDF o PNG, o reproduce la tinta trazo a trazo.
 
-Los vídeos de YouTube, TikTok, Instagram, X, Vimeo, Dailymotion, Streamable, Loom y Facebook
-se incrustan como marcos, igual que los archivos locales. Todos se arrastran y redimensionan,
-y recuerdan dónde estaban y en qué página.
+### Atajos
 
-### Word y PowerPoint
+| Tecla | Acción | Tecla | Acción |
+|---|---|---|---|
+| `V` | Seleccionar | `Ctrl+K` | Todas las acciones, por su nombre |
+| `P` | Lápiz | `Ctrl+F` | Buscar, también en lo escrito a mano |
+| `H` | Subrayador | `Ctrl+Z` / `Ctrl+Y` | Deshacer / rehacer |
+| `E` | Goma | `Ctrl+D` | Duplicar |
+| `T` | Texto | `Shift` + lápiz | Línea recta |
+| `S` | Formas | `Alt` + arrastrar | Mover la página |
 
-Los documentos `.docx` y presentaciones `.pptx` se abren tanto integrados sobre la pizarra
-como en pestañas propias de la bóveda. Edita páginas de Word con estilos de título, listas,
-tablas, imágenes, enlaces y atajos Ctrl+B/I/U, o diapositivas de PowerPoint con diseños, asas
-de edición, notas del orador, transiciones y modo presentación. Los cambios se guardan en los
-archivos originales dentro de tu bóveda.
+### Tus archivos
 
-### Gráficas y diseño renovado
+Una pizarra es un archivo `.notelens` de tu bóveda: JSON normal, legible y fácil de guardar en Git.
+Se sincroniza como cualquier otro, con Obsidian Sync, Syncthing, iCloud Drive, Remotely Save o
+Self-hosted LiveSync. Si cambia en otro dispositivo mientras la tienes abierta, NoteLens fusiona las
+dos versiones elemento a elemento. Con Obsidian Sync activa **Sync all other types**; si no, las
+pizarras se quedan en el dispositivo que las creó.
 
-Inserta gráficas de barras, líneas, áreas, circular, dispersión y funciones matemáticas — o
-convierte una tabla de la pizarra en gráfica al instante. Las gráficas adaptan su paleta al
-instante entre papel oscuro y papel claro desde el panel rápido de fondo. Las barras flotantes,
-los paneles con vista previa en vivo para bolígrafo, subrayador y goma, y el nuevo estudio de
-Ajustes de NoteLens (con filtros por categoría y vista previa interactiva) hacen cada cambio
-inmediato y visual.
+### Privacidad
 
-### La libreta
+El reconocimiento de fórmulas y todo lo que se dibuja en el lienzo se ejecutan en local. La
+traducción es lo único que sale de tu equipo si no cambias nada: el texto que traduces va a
+servicios públicos gratuitos, sin clave ni cuota (los `translate_a` de Google y, como último
+recurso, MyMemory). Con «Traducir solo en tu ordenador» no sale nada: lo hace un modelo local,
+más despacio, hablando únicamente con el servidor que tú configures, normalmente Ollama o LM
+Studio en `127.0.0.1`. Los vídeos incrustados sí cargan del proveedor que hayas incrustado.
 
-Un archivo guarda muchas páginas: crearlas, renombrarlas, reordenarlas y borrarlas, cada una
-con su cámara y su papel. Los marcadores guardan también la página, así que abrir uno cambia
-de página y recupera la zona y el zoom exactos. El fondo puede ser de puntos, rejilla, rayas
-o liso, con colores de papel de pizarra a sepia.
-
-Pega la ruta de una nota, una pizarra o un PDF de esta bóveda y la pizarra muestra su
-tarjeta en vez de la dirección: vale la ruta completa del explorador de archivos, la ruta
-relativa a la bóveda, un `[[enlace]]` y las direcciones `obsidian://`.
-
-El zoom va del 15 % al 400 % con la rueda o dos dedos, y el paneo no tiene límite. El
-guardado se agrupa cada 350 ms en una cola de escrituras, con un volcado al cerrar para que
-salir deprisa no se lleve el último trazo. Los archivos son `.notelens` en JSON: legibles,
-comparables, versionables con Git, y los antiguos `.onenote` se migran solos.
-
-### Entre dispositivos
-
-Una pizarra es un archivo de la bóveda, así que lo que sincronice la bóveda sincroniza las
-pizarras: Obsidian Sync, Syncthing, iCloud Drive, Remotely Save, Self-hosted LiveSync o un
-`git pull`. NoteLens protege la pizarra abierta mientras eso ocurre. Si el archivo cambia por
-debajo, la vista adopta la versión nueva y deja la cámara donde estaba; si tenías trazos sin
-guardar, se fusionan elemento a elemento con lo que llegó, de modo que ningún lado pisa al
-otro. Un guardado nunca sustituye una versión del archivo que este dispositivo no escribió.
-Las herramientas que no saben fusionar dejan un segundo archivo junto a la pizarra (el
-`.sync-conflict-…` de Syncthing, la «copia en conflicto» de Dropbox); NoteLens lo detecta,
-ofrece incorporarlo a la pizarra con un botón y después manda la copia a la papelera.
-
-Con Obsidian Sync activa **Sync all other types** en la configuración de la bóveda; si no,
-los `.notelens` se quedan en el dispositivo que los creó. Syncthing, iCloud y Remotely Save
-los llevan tal cual.
-
-### Instalación manual
-
-Descarga `main.js`, `manifest.json` y `styles.css` de una release cuya versión coincida con
-la del manifiesto, ponlos en `<tu-bóveda>/.obsidian/plugins/notelens/`, recarga Obsidian y
-activa NoteLens en Plugins de la comunidad. El lector de PDF va dentro de `main.js`; no hay
-nada más que copiar.
-
-### Idiomas
-
-La interfaz está en español e inglés y sigue el idioma de Obsidian; en Ajustes › NoteLens ›
-Idioma puedes forzar uno de los dos, y las pizarras abiertas se actualizan al momento.
-
-Las traducciones viven en `src/locales/`, indexadas por el texto original en español, así que
-lo que falte cae de vuelta al español en lugar de mostrar una clave suelta. Añadir un idioma
-es un archivo ahí y una línea en `src/i18n.ts`.
+El modelo local es opcional y solo sirve para traducir sin usar la web: NoteLens habla con Ollama o
+LM Studio en tu propio equipo.
 
 ### Datos de escritura a mano
 
@@ -416,14 +301,6 @@ código de esos proyectos. Se mide con [MathWriting](https://github.com/google-r
 (CC BY-NC-SA), con la que nunca se entrena. `dev-harness/train-ink/` reconstruye
 el modelo y `dev-harness/formula-bench.mjs` puntúa fórmulas completas.
 
-### Privacidad
-
-El reconocimiento de fórmulas y todo lo que se dibuja en el lienzo se ejecutan en local. La
-traducción local habla únicamente con el servidor que tú configures, normalmente Ollama o LM
-Studio en `127.0.0.1`. La traducción web de respaldo está desactivada en instalaciones nuevas
-y solo se usa si desactivas tú el modo local. Los vídeos incrustados sí cargan del proveedor
-que hayas incrustado.
-
 ### Compilación
 
 ```bash
@@ -442,12 +319,8 @@ mantiene en línea `package.json`, `manifest.json` y `versions.json`, y luego em
 etiqueta con el número exacto y sin prefijo (`2.4.0`). El flujo publica los tres archivos
 estándar y los firma con una atestación de compilación.
 
+Los vídeos se graban desde el propio plugin con `node dev-harness/promo-video.mjs es` y `en`.
+
 ### Licencia
 
 MIT — consulta [LICENSE](LICENSE). Avisos de terceros: [NOTICE.md](NOTICE.md).
-
-### Mobile reliability (2.8.9)
-
-Keyboard movement is temporary and does not change saved page coordinates. Video cards keep an original link when a provider refuses embedded playback; shortened share URLs open in their original app/browser. This does not bypass provider restrictions.
-
-A board that cannot be read is protected against accidental overwriting. Import packages are limited to 64 MiB compressed, 128 MiB expanded and 5,000 entries to bound memory use on phones. Split larger packages before importing.

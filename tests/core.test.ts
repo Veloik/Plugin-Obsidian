@@ -1,3 +1,10 @@
+import { arrange } from "../src/arrange";
+import { cellNumber, cellText, sortRows, toMarkdownTable } from "../src/table-formulas";
+import { daysUntil, grade, isDue } from "../src/review";
+import { matchCommands } from "../src/command-palette";
+import { buildStarter } from "../src/starters";
+import { paperLayers } from "../src/paper";
+import { localDay, localStamp } from "../src/local-date";
 import { screenshotEquation } from "./ink-screenshot";
 
 test("screenshot reconstruction reads two thirds minus five across scale and stroke direction", () => {
@@ -159,6 +166,59 @@ test("failed saves remain pending, retry on flush, and cached history never cros
 	} finally { manager.reset(); (globalThis as any).window = previous; }
 });
 
+test("a failed save is tried again on its own and only complains once", async () => {
+	const previous = globalThis.window;
+	const waits: { fn: () => void; ms: number }[] = [];
+	(globalThis as any).window = { setTimeout: (fn: () => void, ms: number) => waits.push({ fn, ms }), clearTimeout: () => {} };
+	let left = 2, errors = 0, disk = "";
+	const app = { vault: { process: async (_file: unknown, fn: (data: string) => string) => {
+		if (left-- > 0) throw new Error("locked by a sync tool");
+		return disk = fn(disk);
+	} } };
+	const manager = new PersistenceManager(app as any, () => ({ path: "a.notelens" }) as any, () => errors++);
+	const doc = createEmptyDocument();
+	try {
+		manager.scheduleSave(doc);
+		for (let i = 0; i < 3; i++) { waits.pop()!.fn(); await new Promise(resolve => setImmediate(resolve)); }
+		assert.equal(disk, JSON.stringify(doc));
+		assert.equal(errors, 1);
+		assert.equal(manager.hasPendingChanges(), false);
+		assert.equal(waits.length, 0);
+	} finally { (globalThis as any).window = previous; }
+});
+
+test("what was read from disk is never handed over as an undo snapshot", () => {
+	const manager = new PersistenceManager({} as any, () => null);
+	manager.prime(JSON.stringify({ version: 1, texts: [] }));
+	assert.equal(manager.currentPayload(), null);
+	manager.prime("");
+	assert.equal(manager.currentPayload(), null);
+	assert.equal(manager.lastWritten(), "");
+});
+
+test("a board that arrives in a file opened empty is not overwritten", async () => {
+	const previous = globalThis.window;
+	(globalThis as any).window = globalThis;
+	let disk = '{"version":10,"strokes":["from the tablet"]}';
+	const arrived: string[] = [];
+	const app = { vault: { process: async (_file: unknown, fn: (data: string) => string) => disk = fn(disk) } };
+	const manager = new PersistenceManager(app as any, () => ({ path: "a.notelens" }) as any, undefined, content => arrived.push(content));
+	const doc = createEmptyDocument();
+	try {
+		manager.prime("");
+		manager.scheduleSave(doc);
+		assert.equal(await manager.flush(doc), false);
+		assert.deepEqual(arrived, [disk]);
+		assert.match(disk, /from the tablet/);
+	} finally { manager.reset(); (globalThis as any).window = previous; }
+});
+
+test("file names carry the day of the wall clock, not the one in UTC", () => {
+	const late = new Date(2026, 11, 22, 0, 30, 5);
+	assert.equal(localDay(late), "2026-12-22");
+	assert.equal(localStamp(late), "2026-12-22T00-30-05");
+});
+
 test("document migration keeps editable content and normalizes legacy paper", () => {
 	const migrated = migrateDocument({
 		version: 1,
@@ -296,13 +356,12 @@ test("the quick tags say nothing in Spanish to an English reader", () => {
 	// and the empty states of the summary pane.
 	for (const spanish of [
 		"Importante", "Duda", "Idea clave", "Tarea", "Nota flotante",
-		"Nueva etiqueta: {p0}", "Editar etiqueta: {p0}", "Buscar etiquetas…",
+		"Escribe lo que quieras recordar…", "Vaciar el dibujo", "Buscar etiquetas…",
 		"Paso", "Paso a mano", "paso a mano", "Paso escrito a mano", "Marcar paso {p0}",
 		"hecho", "pendiente", "Duda pendiente", "Duda resuelta", "Tarea hecha",
 		"Junto a: «{p0}»", "{p0} · Siguiente: {p1}", "No hay tareas ni dudas pendientes.",
 		"Nada que mostrar con estos filtros.",
-		"Explica por qué marcaste esto. Aparece al pasar el cursor por la etiqueta.",
-		"Añade el contexto de esta etiqueta. También puedes dibujar o adjuntar imágenes desde Pizarra."
+		"Dibuja aquí, o pega y suelta una imagen"
 	]) {
 		assert.notEqual(tr(spanish), spanish, `sin traducir: ${spanish}`);
 	}
@@ -632,4 +691,88 @@ test("ink to shape reads hand-drawn shapes and leaves other ink alone", () => {
 	assert.equal(recognizeShape(s), null);
 	const spiral = Array.from({ length: 120 }, (_, i) => { const t = i / 119 * Math.PI * 6; return { x: Math.cos(t) * t * 8, y: Math.sin(t) * t * 8 }; });
 	assert.equal(recognizeShape(spiral), null);
+});
+
+test("everything a board holds comes back from disk as it was", () => {
+	const doc = createEmptyDocument();
+	const pageId = doc.activePageId;
+	doc.background = doc.pages[0].background = "cornell";
+	doc.texts.push({ id: "t", pageId, x: 1, y: 2, w: 200, h: 40, text: "Respuesta", fontSize: 20, color: "#111827", cover: true, study: { level: 3, due: 1_800_000_000_000 } });
+	doc.tables.push({ id: "tab", pageId, x: 0, y: 0, w: 500, h: 900, rows: 38, cols: 22, cells: Array.from({ length: 38 }, (_, r) => Array.from({ length: 22 }, (_, c) => `${r}.${c}`)), header: true, color: "violet", striped: false });
+	const back = migrateDocument(JSON.parse(JSON.stringify(doc)));
+	assert.equal(back.texts[0].cover, true);
+	assert.deepEqual(back.texts[0].study, { level: 3, due: 1_800_000_000_000 });
+	assert.equal(back.tables[0].color, "violet");
+	assert.equal(back.tables[0].striped, false);
+	assert.equal(back.tables[0].cells[37][21], "37.21");
+	assert.equal(back.background, "cornell");
+	assert.equal(back.pages[0].background, "cornell");
+});
+
+test("cells work things out: totals, ranges, references and loops", () => {
+	const cells = [["Mes", "Gasto", "IVA"], ["Ene", "1.200,50", "=B2*0,21".replace(",", ".")], ["Feb", "300 €", "=B3*0.21"], ["Total", "=suma", "=suma(C2:C3)"], ["Media", "=media(B2:B3)", "=C5"]];
+	assert.equal(cellNumber("1.200,50"), 1200.5);
+	assert.equal(cellNumber("1,200.50"), 1200.5);
+	assert.equal(cellNumber("hola"), null);
+	assert.equal(cellText(cells, 3, 1), "1500,5");
+	assert.equal(cellText(cells, 1, 2), "252,105");
+	assert.equal(cellText(cells, 3, 2), "315,105");
+	assert.equal(cellText(cells, 4, 1), "750,25");
+	assert.equal(cellText(cells, 4, 2), "—");
+	assert.equal(cellText(cells, 0, 0), "Mes");
+	assert.match(toMarkdownTable(cells), /^\| Mes \| Gasto \| IVA \|\n\| --- \| --- \| --- \|\n/);
+});
+
+test("rows sort by size when they are numbers and by the alphabet when they are not", () => {
+	const cells = [["10"], ["9"], [""], ["100"]];
+	assert.deepEqual(sortRows(cells, [0, 1, 2, 3], 0, false), [1, 0, 3, 2]);
+	assert.deepEqual(sortRows(cells, [0, 1, 2, 3], 0, true), [3, 0, 1, 2]);
+	assert.deepEqual(sortRows([["Óscar"], ["ana"], ["Zoe"]], [0, 1, 2], 0, false), [1, 0, 2]);
+});
+
+test("a card known waits longer each time and one missed comes back today", () => {
+	const now = new Date(2026, 11, 22, 23, 30).getTime();
+	let state = grade(undefined, true, now);
+	assert.equal(daysUntil(state, now), 1);
+	// Due from the first hour of the next day, however late it was answered.
+	assert.equal(isDue({ study: state }, new Date(2026, 11, 23, 0, 5).getTime()), true);
+	assert.equal(isDue({ study: state }, now), false);
+	state = grade(state, true, now);
+	assert.equal(daysUntil(state, now), 3);
+	state = grade(state, false, now);
+	assert.equal(state.level, 0);
+	assert.equal(isDue({ study: state }, now), true);
+	assert.equal(isDue({}, now), true);
+});
+
+test("arranging lines things up and spreads them with equal gaps", () => {
+	const boxes = [{ id: "a", x: 0, y: 5, w: 10, h: 10 }, { id: "b", x: 100, y: 40, w: 20, h: 10 }, { id: "c", x: 30, y: 90, w: 10, h: 10 }];
+	assert.deepEqual(arrange(boxes, "left").map(m => m.dx), [0, -100, -30]);
+	assert.deepEqual(arrange(boxes, "bottom").map(m => m.dy), [85, 50, 0]);
+	const spread = arrange(boxes, "spread-x");
+	const x = (id: string) => boxes.find(b => b.id === id)!.x + spread.find(m => m.id === id)!.dx;
+	assert.equal(x("c") - 10, 100 - (x("c") + 10));
+	assert.equal(arrange(boxes.slice(0, 1), "left").length, 0);
+});
+
+test("actions are found by any of their words, without minding accents", () => {
+	const list = [{ label: "Insertar ecuación", group: "Insertar" }, { label: "Exportar a PDF A4", group: "Herramientas" }, { label: "Insertar PDF de la bóveda", group: "Insertar" }];
+	assert.equal(matchCommands(list, "ecuacion")[0].label, "Insertar ecuación");
+	assert.equal(matchCommands(list, "pdf exp")[0].label, "Exportar a PDF A4");
+	assert.equal(matchCommands(list, "zzz").length, 0);
+	assert.equal(matchCommands(list, "(").length >= 0, true);
+});
+
+test("starters and papers are complete", () => {
+	for (const id of ["cornell", "map", "week", "problem"] as const) {
+		const built = buildStarter(id, { ink: "#111827", pageId: "p", today: new Date(2026, 11, 27) });
+		assert.ok(built.texts.length + built.tables.length + built.shapes.length > 0);
+		for (const item of [...built.texts, ...built.tables, ...built.shapes]) assert.equal(item.pageId, "p");
+	}
+	// A Sunday belongs to the week that is ending, not to the next one.
+	const week = buildStarter("week", { ink: "#111827", pageId: "p", today: new Date(2026, 11, 27) }).tables[0];
+	assert.match(week.cells[0][1], /21$/);
+	assert.match(week.cells[0][7], /27$/);
+	for (const kind of ["dots", "grid", "lines", "cornell", "isometric", "music"] as const) assert.ok(paperLayers(kind, "red", "blue", 26, { x: 0, y: 0, scale: 1 }).length);
+	assert.equal(paperLayers("blank", "red", "blue", 26, { x: 0, y: 0, scale: 1 }).length, 0);
 });

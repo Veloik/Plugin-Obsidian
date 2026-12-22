@@ -1,3 +1,5 @@
+import { localStamp } from "./local-date";
+import { HostWindow, WindowBinding, windowOf } from "./windows";
 import { App, Menu, Notice, TFile, setIcon } from "obsidian";
 import { tr } from "./i18n";
 import { clamp } from "./tools";
@@ -25,7 +27,8 @@ export interface OfficeHostApi {
 }
 
 export interface OfficeEditor {
-	save(): Promise<void>;
+	/** `closing` also settles a conflict: with the file changed outside, what was written here goes to a copy. */
+	save(closing?: boolean): Promise<void>;
 	dispose(): void;
 	/** The file was changed by something else and nothing here is waiting to be saved, so it is safe to load it again. */
 	externalChange(): boolean;
@@ -51,6 +54,9 @@ const MIN_EMU = 180000;
 
 type Status = "saved" | "editing" | "error";
 
+/** Last saves of editors that are closing, by path: the next one to open that file reads it after them. */
+const leaving = new Map<string, Promise<void>>();
+
 /** Mounts a Word or PowerPoint editor into an element and keeps the file saved. */
 export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, file: TFile): Promise<OfficeEditor | null> {
 	const kind: OfficeKind = file.extension.toLowerCase() === "pptx" ? "pptx" : "docx";
@@ -74,10 +80,11 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 		statusbar.before(notesPanel);
 	}
 	page.createDiv({ cls: "notelens-epub-loading", text: tr("Abriendo el documento…") });
-	const doc0 = root.ownerDocument;
+	let doc0 = root.ownerDocument;
 
 	let session: OfficeSession;
 	try {
+		await leaving.get(file.path);
 		session = openOffice(await host.app.vault.readBinary(file), kind);
 	} catch (e) {
 		page.empty();
@@ -99,29 +106,58 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 	setStatus("saved", tr("Guardado"));
 
 	// ---- saving ----
-	const save = async (): Promise<void> => {
-		if (timer !== null) { window.clearTimeout(timer); timer = null; }
-		if (!doc.hasChanges || saving) return;
-		if (file.stat.mtime !== loadedMtime) {
+	let inFlight: Promise<void> | null = null;
+	let failures = 0;
+	let conflictTold = false;
+	const packed = (): ArrayBuffer => {
+		const bytes = doc.serialize();
+		return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+	};
+	/** The file changed under the editor: what was written here goes to a copy beside it instead of nowhere. */
+	const saveAside = async (): Promise<void> => {
+		const dir = file.path.slice(0, file.path.length - file.name.length);
+		const base = `${dir}${file.basename} (${tr("conflicto")} ${localStamp()})`;
+		let path = `${base}.${kind}`;
+		for (let n = 1; host.app.vault.getAbstractFileByPath(path); n++) path = `${base} ${n}.${kind}`;
+		await host.app.vault.createBinary(path, packed());
+		new Notice(tr("El documento había cambiado fuera. Lo que escribiste está en «{name}».", { name: path }), 10000);
+	};
+	const write = async (closing: boolean): Promise<void> => {
+		const conflict = file.stat.mtime !== loadedMtime;
+		if (conflict && !closing) {
 			setStatus("error", tr("Sin guardar"));
-			new Notice(tr("El archivo cambió fuera de la pizarra. Vuelve a colocarlo para no pisar esos cambios."));
+			if (!conflictTold) new Notice(tr("El archivo cambió fuera de la pizarra. Al cerrarlo, lo que escribas aquí se guardará en una copia aparte."), 8000);
+			conflictTold = true;
 			return;
 		}
-		saving = true;
 		try {
-			const bytes = doc.serialize();
-			await host.app.vault.modifyBinary(file, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-			loadedMtime = file.stat.mtime;
+			if (conflict) await saveAside();
+			else {
+				await host.app.vault.modifyBinary(file, packed());
+				loadedMtime = file.stat.mtime;
+			}
+			failures = 0;
 			setStatus("saved", tr("Guardado"));
 		} catch (e) {
+			// Taken as saved when it was packed, and it is not.
+			doc.markUnsaved();
 			console.error("NoteLens: could not save the document", e);
 			setStatus("error", tr("Sin guardar"));
-			new Notice(tr("No se pudo guardar el documento."));
-		} finally {
-			saving = false;
+			if (failures++ === 0) new Notice(tr("No se pudo guardar el documento."));
 		}
-		// Something typed while the file was being written waits for its own turn.
-		if (doc.hasChanges && !disposed) schedule();
+	};
+	const save = async (closing = false): Promise<void> => {
+		if (timer !== null) { window.clearTimeout(timer); timer = null; }
+		// Whoever closes the document has to wait for the write under way, and
+		// then for whatever was typed while it lasted.
+		while (inFlight) await inFlight;
+		if (!doc.hasChanges) return;
+		saving = true;
+		inFlight = write(closing);
+		try { await inFlight; } finally { inFlight = null; saving = false; }
+		if (!doc.hasChanges || disposed || file.stat.mtime !== loadedMtime) return;
+		if (failures) timer = window.setTimeout(() => void save(), Math.min(60_000, SAVE_DELAY * 2 ** failures));
+		else schedule();
 	};
 	const schedule = () => {
 		setStatus("editing", tr("Editando…"));
@@ -145,7 +181,6 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 			refresh();
 		}
 	};
-	doc0.addEventListener("selectionchange", onSelection);
 	const target = (): HTMLElement | null => {
 		const active = editable(doc0.activeElement);
 		return active ?? (lastEl && page.contains(lastEl) ? lastEl : null);
@@ -177,7 +212,21 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 	const closePalettes = () => palettes.forEach(p => p.addClass("hidden"));
 	const closeMenus = closePalettes;
 	const onOutside = (e: Event) => { if (!(e.target as HTMLElement).closest?.(".notelens-office-palette, .notelens-office-colors")) closePalettes(); };
-	doc0.addEventListener("pointerdown", onOutside, true);
+	// The tab can move to a window of its own: the caret, the palettes and the
+	// save on leaving belong to the window the document is in.
+	const binding = new WindowBinding();
+	const bindWindow = (win: HostWindow) => {
+		binding.release();
+		doc0 = win.document;
+		binding.onDocument(doc0, "selectionchange", onSelection);
+		doc0.addEventListener("pointerdown", onOutside, true);
+		binding.add(() => doc0.removeEventListener("pointerdown", onOutside, true));
+		// A tablet that puts the app away may never bring it back.
+		binding.onDocument(doc0, "visibilitychange", () => { if (doc0.visibilityState === "hidden") void save(); });
+		binding.onWindow(win, "pagehide", () => void save());
+	};
+	bindWindow(windowOf(root));
+	const stopMigration = root.onWindowMigrated(win => bindWindow(win as HostWindow));
 	/** A colour button with its swatches; returns the button so its bar can show the colour in use. */
 	const colorTool = (into: HTMLElement, icon: string, label: string, swatches: string[], pick: (hex: string | null) => void, allowNone = false) => {
 		const holder = into.createDiv({ cls: "notelens-office-colors" });
@@ -936,10 +985,11 @@ export async function mountOfficeEditor(root: HTMLElement, host: OfficeHostApi, 
 		const dispose = () => {
 			if (disposed) return;
 			disposed = true;
-			void save();
+			const last = save(true).finally(() => { if (leaving.get(file.path) === last) leaving.delete(file.path); });
+			leaving.set(file.path, last);
 			for (const fn of cleanups) fn();
-			doc0.removeEventListener("selectionchange", onSelection);
-			doc0.removeEventListener("pointerdown", onOutside, true);
+			stopMigration();
+			binding.release();
 			resizer?.disconnect();
 			for (const t of [thumbTimer, pageTimer]) if (t !== null) window.clearTimeout(t);
 			doc.release();

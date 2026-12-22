@@ -1,3 +1,4 @@
+import { windowOf } from "./windows";
 import { App } from "obsidian";
 
 /**
@@ -34,6 +35,7 @@ export function makeDraggable(app: App, panel: HTMLElement, handle: HTMLElement,
 		// On a key, the press stays a key press until the pointer travels: only
 		// then does it turn into a drag, and the click it would have made is
 		// dropped. Anywhere else the drag starts at once.
+		const win = windowOf(panel);
 		const onKey = !!target.closest("button");
 		let dragging = !onKey;
 		if (!onKey) e.preventDefault();
@@ -61,20 +63,21 @@ export function makeDraggable(app: App, panel: HTMLElement, handle: HTMLElement,
 			if (ev.pointerId !== pointerId) return;
 			// Capture phase on all three: the panels stop pointer events from
 			// bubbling, and a cancelled touch must end the drag like a release.
-			window.removeEventListener("pointermove", onMove, { capture: true });
-			window.removeEventListener("pointerup", onUp, { capture: true });
-			window.removeEventListener("pointercancel", onUp, { capture: true });
+			win.removeEventListener("pointermove", onMove, { capture: true });
+			win.removeEventListener("pointerup", onUp, { capture: true });
+			win.removeEventListener("pointercancel", onUp, { capture: true });
 			if (!dragging) return;
 			panel.removeClass("is-dragging");
 			// The key the drag started on must not also be pressed.
+			// Only that click: a busy moment can hold the timer back past the next real press.
 			const swallow = (click: Event) => { click.stopPropagation(); click.preventDefault(); };
-			panel.addEventListener("click", swallow, { capture: true });
+			panel.addEventListener("click", swallow, { capture: true, once: true });
 			window.setTimeout(() => panel.removeEventListener("click", swallow, { capture: true }), 0);
 			try { app.saveLocalStorage(storageKey, { x: parseFloat(panel.style.left), y: parseFloat(panel.style.top) }); } catch { /* ignore */ }
 		};
-		window.addEventListener("pointermove", onMove, { capture: true });
-		window.addEventListener("pointerup", onUp, { capture: true });
-		window.addEventListener("pointercancel", onUp, { capture: true });
+		win.addEventListener("pointermove", onMove, { capture: true });
+		win.addEventListener("pointerup", onUp, { capture: true });
+		win.addEventListener("pointercancel", onUp, { capture: true });
 	};
 	handle.addEventListener("pointerdown", startDrag);
 	grip.addEventListener("pointerdown", startDrag);

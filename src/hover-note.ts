@@ -1,9 +1,10 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
 import { BadgeChecklistItem, BadgeImage, genId } from "./types";
+import { TAG_BOARD, adaptDrawing, inkHexOnPaper } from "./tag-ink";
 import { tr } from "./i18n";
 
-export const HOVER_NOTE_BOARD_WIDTH = 560;
-export const HOVER_NOTE_BOARD_HEIGHT = 320;
+const HOVER_NOTE_BOARD_WIDTH = TAG_BOARD.w;
+const HOVER_NOTE_BOARD_HEIGHT = TAG_BOARD.h;
 /**
  * The pad is drawn on at more pixels than the coordinates it stores, so it can
  * be shown as big as the window allows — and read back just as sharp on the
@@ -20,7 +21,20 @@ export interface HoverNoteContent {
 	checklist?: BadgeChecklistItem[];
 }
 
+/** How the editor presents itself: which tag it is, and the paper of the board it belongs to. */
+export interface HoverNoteLook {
+	/** What a tag of this kind is called when it has no title of its own. */
+	name: string;
+	icon: string;
+	color: string;
+	paper: { color: string; light: boolean };
+	placeholder?: string;
+	taskMode?: boolean;
+}
+
 interface SketchStroke {
+	/** The rubber is a stroke too, so it can be undone like any other. */
+	erase?: boolean;
 	color: string;
 	width: number;
 	points: { x: number; y: number }[];
@@ -47,23 +61,23 @@ export class HoverNoteModal extends Modal {
 	private checklist: BadgeChecklistItem[];
 	private strokes: SketchStroke[] = [];
 	private baseImage: HTMLImageElement | null = null;
+	private taskMode: boolean;
 	private loadedImages = new Map<string, HTMLImageElement>();
 	private selectedImageId: string | null = null;
 	private color = SKETCH_COLORS[0];
-	private width = 3;
+	private width = 4;
 	private mode: "text" | "sketch";
-	private boardTool: "draw" | "select" = "draw";
+	private boardTool: "draw" | "erase" | "select" = "draw";
 
 	constructor(
 		app: App,
-		private dialogTitle: string,
+		private look: HoverNoteLook,
 		initial: HoverNoteContent,
-		private onSubmit: (content: HoverNoteContent | null) => void,
-		private placeholder = "Escribe la nota que aparecerá al pasar el cursor por la etiqueta. Enter añade líneas; Ctrl+Enter acepta.",
-		private taskMode = false
+		private onSubmit: (content: HoverNoteContent | null) => void
 	) {
 		super(app);
-		this.noteTitle = initial.title?.trim() || dialogTitle;
+		this.taskMode = !!look.taskMode;
+		this.noteTitle = initial.title?.trim() || look.name;
 		this.text = initial.text ?? "";
 		this.sketch = initial.sketch;
 		this.images = (initial.images ?? []).map(image => ({ ...image }));
@@ -77,14 +91,16 @@ export class HoverNoteModal extends Modal {
 		this.keepOpenOnOutsideTouch();
 		contentEl.empty();
 		contentEl.addClass("notelens-hover-note");
-		contentEl.createEl("h3", { text: this.dialogTitle });
+		contentEl.style.setProperty("--tag-color", this.look.color);
 
-		const titleField = contentEl.createEl("label", { cls: "notelens-hover-note-title-field" });
-		titleField.createSpan({ text: tr("Título") });
-		const titleInput = titleField.createEl("input", { cls: "notelens-hover-note-title-input", type: "text" });
+		// The tag and its name are the heading; there is nothing else to say up here.
+		const heading = contentEl.createDiv({ cls: "notelens-hover-note-heading" });
+		setIcon(heading.createSpan({ cls: "notelens-hover-note-kind" }), this.look.icon);
+		const titleInput = heading.createEl("input", { cls: "notelens-hover-note-title-input", type: "text" });
 		titleInput.value = this.noteTitle;
 		titleInput.maxLength = 120;
-		titleInput.placeholder = tr("Título de la etiqueta");
+		titleInput.placeholder = this.look.name;
+		titleInput.setAttr("aria-label", tr("Título de la etiqueta"));
 		titleInput.addEventListener("input", () => { this.noteTitle = titleInput.value; });
 
 		const tabs = contentEl.createDiv({ cls: "notelens-hover-note-tabs" });
@@ -92,8 +108,8 @@ export class HoverNoteModal extends Modal {
 		setIcon(tabText.createSpan(), this.taskMode ? "list-checks" : "type");
 		tabText.createSpan({ text: this.taskMode ? tr("Lista") : tr("Nota") });
 		const tabSketch = tabs.createEl("button", { cls: "notelens-hover-note-tab", type: "button" });
-		setIcon(tabSketch.createSpan(), "pen-tool");
-		tabSketch.createSpan({ text: tr("Pizarra") });
+		setIcon(tabSketch.createSpan(), "pen-line");
+		tabSketch.createSpan({ text: tr("Dibujo") });
 
 		const textPane = contentEl.createDiv({ cls: `notelens-hover-note-pane ${this.taskMode ? "is-task" : ""}` });
 		let checklistList: HTMLElement | null = null;
@@ -125,12 +141,14 @@ export class HoverNoteModal extends Modal {
 				input.placeholder = tr("Paso {p0}", { p0: index + 1 });
 				// Pen-only users write the step by hand instead of typing it.
 				const pad = row.createDiv({ cls: "notelens-task-checklist-pad" });
+				pad.style.backgroundColor = this.look.paper.color;
+				pad.toggleClass("is-light", this.look.paper.light);
 				const padCanvas = pad.createEl("canvas");
 				const padHint = pad.createDiv({ cls: "notelens-task-checklist-pad-hint", text: tr("Escribe el paso {p0} a mano", { p0: index + 1 }) });
 				const padClear = pad.createEl("button", { cls: "notelens-task-checklist-pad-clear", type: "button" });
 				setIcon(padClear, "eraser");
 				padClear.title = tr("Borrar lo escrito a mano");
-				const handwriting = new StepPad(padCanvas, item.sketch, (data) => {
+				const handwriting = new StepPad(padCanvas, item.sketch, this.look.paper.light, (data) => {
 					item.sketch = data;
 					padHint.toggleClass("hidden-hint", !!data);
 					updateChecklistProgress();
@@ -201,7 +219,7 @@ export class HoverNoteModal extends Modal {
 
 		const area = textPane.createEl("textarea", { cls: `notelens-prompt-textarea ${this.taskMode ? "notelens-task-description" : ""}` });
 		area.value = this.text;
-		area.placeholder = this.taskMode ? tr("Descripción, fecha, enlaces o detalles opcionales…") : tr(this.placeholder);
+		area.placeholder = this.taskMode ? tr("Descripción, fecha, enlaces o detalles opcionales…") : this.look.placeholder ? tr(this.look.placeholder) : tr("Escribe lo que quieras recordar…");
 		area.rows = this.taskMode ? 3 : 7;
 		area.addEventListener("input", () => { this.text = area.value; });
 		area.addEventListener("keydown", (event) => {
@@ -210,54 +228,53 @@ export class HoverNoteModal extends Modal {
 
 		const sketchPane = contentEl.createDiv({ cls: "notelens-hover-note-pane" });
 		const toolbar = sketchPane.createDiv({ cls: "notelens-hover-note-tools" });
-		const drawBtn = toolbar.createEl("button", { cls: "notelens-hover-note-tool", type: "button" });
-		setIcon(drawBtn, "pen-line");
-		drawBtn.title = tr("Dibujar sobre la pizarra");
-		const selectBtn = toolbar.createEl("button", { cls: "notelens-hover-note-tool", type: "button" });
-		setIcon(selectBtn, "mouse-pointer-2");
-		selectBtn.title = tr("Mover o redimensionar imágenes");
-		toolbar.createDiv({ cls: "onenote-divider" });
+		const tool = (icon: string, title: string, parent = toolbar) => {
+			const button = parent.createEl("button", { cls: "notelens-hover-note-tool", type: "button" });
+			setIcon(button, icon);
+			button.title = title;
+			button.setAttr("aria-label", title);
+			return button;
+		};
+		const hands = toolbar.createDiv({ cls: "notelens-hover-note-group" });
+		const drawBtn = tool("pen-line", tr("Dibujar"), hands);
+		const eraseBtn = tool("eraser", tr("Goma"), hands);
+		const selectBtn = tool("mouse-pointer-2", tr("Mover o redimensionar imágenes"), hands);
 
+		const { light } = this.look.paper;
+		const inks = toolbar.createDiv({ cls: "notelens-hover-note-group is-inks" });
 		const swatches: HTMLElement[] = [];
 		for (const color of SKETCH_COLORS) {
-			const swatch = toolbar.createEl("button", { cls: "notelens-hover-note-swatch", type: "button" });
-			swatch.style.backgroundColor = color;
-			swatch.title = tr("Tinta {p0}", { p0: color });
+			const swatch = inks.createEl("button", { cls: "notelens-hover-note-swatch", type: "button" });
+			swatch.style.setProperty("--swatch", inkHexOnPaper(color, light));
+			swatch.title = tr("Tinta");
+			swatch.setAttr("aria-label", tr("Tinta {p0}", { p0: swatches.length + 1 }));
 			swatch.onclick = () => { this.color = color; selectTool("draw"); };
 			swatches.push(swatch);
 		}
-		toolbar.createDiv({ cls: "onenote-divider" });
+		const sizes = toolbar.createDiv({ cls: "notelens-hover-note-group" });
 		const widths: [HTMLElement, number][] = [];
 		for (const width of [2, 4, 8]) {
-			const button = toolbar.createEl("button", { cls: "notelens-hover-note-width", type: "button" });
+			const button = sizes.createEl("button", { cls: "notelens-hover-note-width", type: "button" });
 			const dot = button.createDiv();
-			dot.style.width = `${4 + width * 1.4}px`;
-			dot.style.height = `${4 + width * 1.4}px`;
-			button.title = `${width}px`;
-			button.onclick = () => { this.width = width; selectTool("draw"); };
+			dot.setCssStyles({ width: `${3 + width * 1.5}px`, height: `${3 + width * 1.5}px` });
+			button.title = `${width} px`;
+			button.setAttr("aria-label", tr("Grosor {p0}", { p0: width }));
+			button.onclick = () => { this.width = width; if (this.boardTool === "select") selectTool("draw"); else refreshTools(); };
 			widths.push([button, width]);
 		}
-		toolbar.createDiv({ cls: "onenote-divider" });
-		const uploadBtn = toolbar.createEl("button", { cls: "notelens-hover-note-tool notelens-hover-note-upload", type: "button" });
-		setIcon(uploadBtn, "image-plus");
-		uploadBtn.title = tr("Subir imágenes desde el dispositivo");
-		const pasteBtn = toolbar.createEl("button", { cls: "notelens-hover-note-tool", type: "button" });
-		setIcon(pasteBtn, "clipboard-paste");
-		pasteBtn.title = tr("Pegar imagen del portapapeles");
+		const extras = toolbar.createDiv({ cls: "notelens-hover-note-group is-end" });
+		const uploadBtn = tool("image-plus", tr("Subir imágenes desde el dispositivo"), extras);
+		const pasteBtn = tool("clipboard-paste", tr("Pegar imagen del portapapeles"), extras);
+		const undoBtn = tool("undo-2", tr("Deshacer"), extras);
+		const redoBtn = tool("redo-2", tr("Rehacer"), extras);
+		const clearBtn = tool("trash-2", tr("Vaciar el dibujo"), extras);
 		const imageInput = sketchPane.createEl("input", { cls: "notelens-hover-note-file", type: "file" });
 		imageInput.accept = "image/*";
 		imageInput.multiple = true;
-		const deleteImageBtn = toolbar.createEl("button", { cls: "notelens-hover-note-tool", type: "button" });
-		setIcon(deleteImageBtn, "trash-2");
-		deleteImageBtn.title = tr("Quitar la imagen seleccionada");
-		const undoBtn = toolbar.createEl("button", { cls: "notelens-hover-note-tool", type: "button" });
-		setIcon(undoBtn, "undo-2");
-		undoBtn.title = tr("Deshacer el último trazo");
-		const clearBtn = toolbar.createEl("button", { cls: "notelens-hover-note-tool", type: "button" });
-		setIcon(clearBtn, "eraser");
-		clearBtn.title = tr("Borrar todos los trazos");
 
 		const board = sketchPane.createDiv({ cls: "notelens-hover-note-board" });
+		board.style.backgroundColor = this.look.paper.color;
+		board.toggleClass("is-light", light);
 		const canvas = board.createEl("canvas");
 		canvas.tabIndex = 0;
 		// No width in pixels here: the stylesheet grows the pad to fill the dialog,
@@ -266,20 +283,22 @@ export class HoverNoteModal extends Modal {
 		canvas.width = HOVER_NOTE_BOARD_WIDTH * dpr;
 		canvas.height = HOVER_NOTE_BOARD_HEIGHT * dpr;
 		const ctx = canvas.getContext("2d");
-		const hint = board.createDiv({ cls: "notelens-hover-note-hint", text: tr("Dibuja, pega o suelta una imagen") });
+		const hint = board.createDiv({ cls: "notelens-hover-note-hint", text: tr("Dibuja aquí, o pega y suelta una imagen") });
 		const imageTray = sketchPane.createDiv({ cls: "notelens-hover-note-images" });
 
-		const drawStroke = (context: CanvasRenderingContext2D, stroke: SketchStroke) => {
+		const drawStroke = (context: CanvasRenderingContext2D, stroke: SketchStroke, onLight: boolean) => {
 			const points = stroke.points;
 			if (!points.length) return;
-			context.strokeStyle = stroke.color;
+			const ink = inkHexOnPaper(stroke.color, onLight);
+			context.globalCompositeOperation = stroke.erase ? "destination-out" : "source-over";
+			context.strokeStyle = ink;
 			context.lineWidth = stroke.width;
 			context.lineCap = "round";
 			context.lineJoin = "round";
 			context.beginPath();
 			if (points.length === 1) {
 				context.arc(points[0].x, points[0].y, stroke.width / 2, 0, Math.PI * 2);
-				context.fillStyle = stroke.color;
+				context.fillStyle = ink;
 				context.fill();
 				return;
 			}
@@ -301,18 +320,50 @@ export class HoverNoteModal extends Modal {
 			return node.complete ? node : null;
 		};
 
-		const paint = (target: HTMLCanvasElement, context: CanvasRenderingContext2D, includeImages: boolean, includeSelection: boolean) => {
+		// The ink lives on sheets of its own, so the rubber never touches an image under it.
+		const sheet = () => { const c = createEl("canvas"); c.width = canvas.width; c.height = canvas.height; return c; };
+		const settled = sheet(), live = sheet();
+		let settledFor = -1;
+		let version = 0;
+		let current: SketchStroke | null = null;
+		let shownBase: CanvasImageSource | null = null;
+		const inkTo = (target: HTMLCanvasElement, onLight: boolean, upTo?: SketchStroke | null) => {
+			const context = target.getContext("2d");
+			if (!context) return;
+			context.setTransform(1, 0, 0, 1, 0, 0);
+			context.globalCompositeOperation = "source-over";
+			context.clearRect(0, 0, target.width, target.height);
+			context.setTransform(dpr, 0, 0, dpr, 0, 0);
+			const base = onLight ? shownBase : this.baseImage;
+			if (this.baseImage && base) context.drawImage(base, 0, 0, HOVER_NOTE_BOARD_WIDTH, HOVER_NOTE_BOARD_HEIGHT);
+			for (const stroke of this.strokes) if (stroke !== upTo) drawStroke(context, stroke, onLight);
+			context.globalCompositeOperation = "source-over";
+		};
+
+		const paint = (target: HTMLCanvasElement, context: CanvasRenderingContext2D, includeSelection: boolean) => {
 			context.setTransform(1, 0, 0, 1, 0, 0);
 			context.clearRect(0, 0, target.width, target.height);
 			context.setTransform(dpr, 0, 0, dpr, 0, 0);
-			if (includeImages) {
-				for (const image of this.images) {
-					const node = requestImage(image);
-					if (node?.complete && node.naturalWidth) context.drawImage(node, image.x, image.y, image.w, image.h);
-				}
+			for (const image of this.images) {
+				const node = requestImage(image);
+				if (node?.complete && node.naturalWidth) context.drawImage(node, image.x, image.y, image.w, image.h);
 			}
-			if (this.baseImage) context.drawImage(this.baseImage, 0, 0, HOVER_NOTE_BOARD_WIDTH, HOVER_NOTE_BOARD_HEIGHT);
-			for (const stroke of this.strokes) drawStroke(context, stroke);
+			// While a line is being drawn only that line is new: the rest is already on its sheet.
+			if (settledFor !== version) { inkTo(settled, light, current); settledFor = version; }
+			let ink = settled;
+			const pen = current && live.getContext("2d");
+			if (current && pen) {
+				pen.setTransform(1, 0, 0, 1, 0, 0);
+				pen.globalCompositeOperation = "source-over";
+				pen.clearRect(0, 0, live.width, live.height);
+				pen.drawImage(settled, 0, 0);
+				pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+				drawStroke(pen, current, light);
+				ink = live;
+			}
+			context.setTransform(1, 0, 0, 1, 0, 0);
+			context.drawImage(ink, 0, 0);
+			context.setTransform(dpr, 0, 0, dpr, 0, 0);
 			if (includeSelection && this.selectedImageId) {
 				const selected = this.images.find(image => image.id === this.selectedImageId);
 				if (selected) {
@@ -332,12 +383,29 @@ export class HoverNoteModal extends Modal {
 			}
 		};
 
-		const redraw = () => {
+		let queued = 0;
+		const redrawNow = () => {
+			queued = 0;
 			if (!ctx) return;
-			paint(canvas, ctx, true, this.boardTool === "select");
+			paint(canvas, ctx, this.boardTool === "select");
 			board.setAttr("data-board-tool", this.boardTool);
 			board.toggleClass("has-image-selection", !!this.selectedImageId && this.boardTool === "select");
 			hint.toggleClass("hidden-hint", !!this.baseImage || this.strokes.length > 0 || this.images.length > 0);
+		};
+		const redraw = () => { if (!queued) queued = window.requestAnimationFrame(redrawNow); };
+
+		// Undo goes back through whole states of the ink: a stroke, a rubbing or an emptied board.
+		interface InkState { strokes: SketchStroke[]; base: HTMLImageElement | null; shown: CanvasImageSource | null }
+		const past: InkState[] = [], future: InkState[] = [];
+		const state = (): InkState => ({ strokes: [...this.strokes], base: this.baseImage, shown: shownBase });
+		const remember = () => { past.push(state()); future.length = 0; };
+		const inkChanged = () => { version++; refreshTools(); redraw(); };
+		const travel = (from: InkState[], to: InkState[]) => {
+			const next = from.pop();
+			if (!next) return;
+			to.push(state());
+			this.strokes = next.strokes; this.baseImage = next.base; shownBase = next.shown;
+			inkChanged();
 		};
 
 		const removeImageById = (id: string) => {
@@ -381,25 +449,31 @@ export class HoverNoteModal extends Modal {
 
 		const refreshTools = () => {
 			drawBtn.toggleClass("active", this.boardTool === "draw");
+			eraseBtn.toggleClass("active", this.boardTool === "erase");
+			// There is nothing to move until there is an image.
+			selectBtn.toggleClass("hidden", !this.images.length);
+			undoBtn.disabled = !past.length;
+			redoBtn.disabled = !future.length;
+			clearBtn.disabled = !this.strokes.length && !this.baseImage;
 			selectBtn.toggleClass("active", this.boardTool === "select");
-			swatches.forEach((swatch, index) => swatch.toggleClass("active", SKETCH_COLORS[index] === this.color));
+			swatches.forEach((swatch, index) => swatch.toggleClass("active", this.boardTool === "draw" && SKETCH_COLORS[index] === this.color));
 			for (const [button, width] of widths) button.toggleClass("active", width === this.width);
-			deleteImageBtn.disabled = !this.selectedImageId;
 		};
 
-		const selectTool = (tool: "draw" | "select") => {
+		const selectTool = (tool: "draw" | "erase" | "select") => {
 			this.boardTool = tool;
-			if (tool === "draw") this.selectedImageId = null;
+			if (tool !== "select") this.selectedImageId = null;
 			refreshTools();
 			renderImageTray();
 			redraw();
 		};
 		drawBtn.onclick = () => selectTool("draw");
+		eraseBtn.onclick = () => selectTool("erase");
 		selectBtn.onclick = () => selectTool("select");
 
 		if (this.sketch) {
 			const image = new Image();
-			image.onload = () => { this.baseImage = image; redraw(); };
+			image.onload = () => { this.baseImage = image; shownBase = light ? adaptDrawing(image, true) : image; inkChanged(); };
 			image.src = this.sketch;
 		}
 
@@ -414,7 +488,7 @@ export class HoverNoteModal extends Modal {
 		let lastBoardPoint = { x: HOVER_NOTE_BOARD_WIDTH / 2, y: HOVER_NOTE_BOARD_HEIGHT / 2 };
 		const imageAt = (x: number, y: number): BadgeImage | undefined => [...this.images].reverse().find(image => x >= image.x && x <= image.x + image.w && y >= image.y && y <= image.y + image.h);
 		canvas.addEventListener("pointerdown", (event) => {
-			if (event.button !== 0) return;
+			if (event.button !== 0 && event.button !== 5) return;
 			event.preventDefault();
 			canvas.focus({ preventScroll: true });
 			canvas.setPointerCapture(event.pointerId);
@@ -434,8 +508,12 @@ export class HoverNoteModal extends Modal {
 				redraw();
 				return;
 			}
-			const stroke: SketchStroke = { color: this.color, width: this.width, points: [point] };
+			const erase = this.boardTool === "erase" || event.button === 5;
+			const stroke: SketchStroke = { color: this.color, width: erase ? 10 + this.width * 3 : this.width, points: [point], ...(erase ? { erase } : {}) };
+			remember();
+			current = stroke;
 			this.strokes.push(stroke);
+			version++;
 			action = { kind: "draw", stroke };
 			redraw();
 		});
@@ -444,7 +522,9 @@ export class HoverNoteModal extends Modal {
 			lastBoardPoint = point;
 			if (!action) return;
 			if (action.kind === "draw") {
-				action.stroke.points.push(point);
+				// The stylus reports more often than the screen paints: every point counts for a round line.
+				const all = event.getCoalescedEvents?.() ?? [];
+				for (const step of all.length ? all : [event]) action.stroke.points.push(pointAt(step));
 			} else if (action.kind === "move") {
 				action.image.x = bounded(action.x + point.x - action.px, 0, HOVER_NOTE_BOARD_WIDTH - action.image.w);
 				action.image.y = bounded(action.y + point.y - action.py, 0, HOVER_NOTE_BOARD_HEIGHT - action.image.h);
@@ -461,7 +541,13 @@ export class HoverNoteModal extends Modal {
 			}
 			redraw();
 		});
-		const finishAction = () => { action = null; };
+		const finishAction = () => {
+			if (!action) return;
+			action = null;
+			if (!current) return;
+			current = null;
+			inkChanged();
+		};
 		canvas.addEventListener("pointerup", finishAction);
 		canvas.addEventListener("pointercancel", finishAction);
 
@@ -470,6 +556,12 @@ export class HoverNoteModal extends Modal {
 			removeImageById(this.selectedImageId);
 		};
 		canvas.addEventListener("keydown", (event) => {
+			if ((event.ctrlKey || event.metaKey) && ["z", "y"].includes(event.key.toLowerCase())) {
+				event.preventDefault();
+				if (event.key.toLowerCase() === "y" || event.shiftKey) travel(future, past); else travel(past, future);
+				return;
+			}
+			if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); submit(); return; }
 			if ((event.key === "Delete" || event.key === "Backspace") && this.selectedImageId) {
 				event.preventDefault();
 				removeSelectedImage();
@@ -586,35 +678,31 @@ export class HoverNoteModal extends Modal {
 			void readClipboardImages();
 		}, { capture: true });
 
-		deleteImageBtn.onclick = removeSelectedImage;
-		undoBtn.onclick = () => {
-			if (this.strokes.length) this.strokes.pop();
-			else this.baseImage = null;
-			redraw();
-		};
-		clearBtn.onclick = () => { this.strokes = []; this.baseImage = null; redraw(); };
+		undoBtn.onclick = () => travel(past, future);
+		redoBtn.onclick = () => travel(future, past);
+		clearBtn.onclick = () => { remember(); this.strokes = []; this.baseImage = null; shownBase = null; inkChanged(); };
 
 		const exportSketch = (): string | undefined => {
-			if (!this.baseImage && !this.strokes.length) return undefined;
-			const output = createEl("canvas");
-			output.width = canvas.width;
-			output.height = canvas.height;
-			const outputContext = output.getContext("2d");
-			if (!outputContext) return undefined;
-			paint(output, outputContext, false, false);
+			if (!this.baseImage && !this.strokes.some(stroke => !stroke.erase)) return undefined;
+			const output = sheet();
+			inkTo(output, false);
+			// All rubbed out is the same as never drawn.
+			const pixels = output.getContext("2d")?.getImageData(0, 0, output.width, output.height).data;
+			if (pixels) {
+				let some = false;
+				for (let i = 3; i < pixels.length && !some; i += 4) some = pixels[i] > 8;
+				if (!some) return undefined;
+			}
 			return output.toDataURL("image/png");
 		};
 
 		const footer = contentEl.createDiv({ cls: "notelens-hover-note-footer" });
-		footer.createSpan({
-			cls: "notelens-hover-note-help",
-			text: this.taskMode ? tr("La lista, las notas, los trazos y las imágenes se guardan juntos.") : tr("El título, la nota, los trazos y las imágenes se guardan juntos.")
-		});
-		const ok = footer.createEl("button", { cls: "mod-cta", text: tr("Guardar"), type: "button" });
+		footer.createSpan({ cls: "notelens-hover-note-help", text: tr("Ctrl+Enter guarda") });
 		const cancel = footer.createEl("button", { text: tr("Cancelar"), type: "button" });
+		const ok = footer.createEl("button", { cls: "mod-cta", text: tr("Guardar"), type: "button" });
 		const submit = () => {
 			const content: HoverNoteContent = {
-				title: this.noteTitle.trim() || this.dialogTitle,
+				title: this.noteTitle.trim() || this.look.name,
 				text: this.text.trim(),
 				sketch: exportSketch(),
 				images: this.images.length ? this.images.map(image => ({ ...image })) : undefined,
@@ -735,11 +823,12 @@ class StepPad {
 	private strokes: { x: number; y: number }[][] = [];
 	private current: { x: number; y: number }[] | null = null;
 	private base: HTMLImageElement | null = null;
+	private shownBase: CanvasImageSource | null = null;
 
 	static readonly WIDTH = 460;
 	static readonly HEIGHT = 68;
 
-	constructor(private canvas: HTMLCanvasElement, initial: string | undefined, private onChange: (data: string | undefined) => void) {
+	constructor(private canvas: HTMLCanvasElement, initial: string | undefined, private light: boolean, private onChange: (data: string | undefined) => void) {
 		canvas.width = StepPad.WIDTH * this.dpr;
 		canvas.height = StepPad.HEIGHT * this.dpr;
 		canvas.style.width = `${StepPad.WIDTH}px`;
@@ -747,7 +836,7 @@ class StepPad {
 		this.ctx = canvas.getContext("2d");
 		if (initial) {
 			const img = new Image();
-			img.onload = () => { this.base = img; this.redraw(); };
+			img.onload = () => { this.base = img; this.shownBase = light ? adaptDrawing(img, true) : img; this.redraw(); };
 			img.src = initial;
 		}
 		const at = (event: PointerEvent) => {
@@ -776,7 +865,7 @@ class StepPad {
 		canvas.addEventListener("pointercancel", finish);
 	}
 
-	redraw(): void {
+	redraw(light = this.light): void {
 		const ctx = this.ctx;
 		if (!ctx) return;
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -787,9 +876,10 @@ class StepPad {
 			// anchored left, instead of stretching it across the whole pad.
 			const w = Math.min(StepPad.WIDTH, this.base.width / this.dpr);
 			const h = Math.min(StepPad.HEIGHT, this.base.height / this.dpr);
-			ctx.drawImage(this.base, 0, 0, w, h);
+			ctx.drawImage(light && this.shownBase ? this.shownBase : this.base, 0, 0, w, h);
 		}
-		ctx.strokeStyle = "#f8fafc";
+		const ink = inkHexOnPaper("#f8fafc", light);
+		ctx.strokeStyle = ink;
 		ctx.lineWidth = 2.4;
 		ctx.lineCap = "round";
 		ctx.lineJoin = "round";
@@ -798,7 +888,7 @@ class StepPad {
 			ctx.beginPath();
 			if (stroke.length === 1) {
 				ctx.arc(stroke[0].x, stroke[0].y, 1.2, 0, Math.PI * 2);
-				ctx.fillStyle = "#f8fafc";
+				ctx.fillStyle = ink;
 				ctx.fill();
 				continue;
 			}
@@ -823,6 +913,14 @@ class StepPad {
 	 * saved a 460px-wide image and the hover card grew to fit the blank space.
 	 */
 	private export(): string | undefined {
+		// It is kept in blackboard ink whatever paper it was written on.
+		this.redraw(false);
+		const data = this.cut();
+		this.redraw();
+		return data;
+	}
+
+	private cut(): string | undefined {
 		if (!this.base && !this.strokes.length) return undefined;
 		const ctx = this.ctx;
 		if (!ctx) return undefined;

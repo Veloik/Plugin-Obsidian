@@ -1,5 +1,7 @@
 import { requestUrl, Notice, App, PluginSettingTab, Setting, SettingDefinitionItem, setIcon } from "obsidian";
 import type OneNotePlugin from "./main";
+import { PAPERS } from "./paper";
+import { setPenArt } from "./pen-art";
 import { BackgroundPattern, CanvasFont, DEFAULT_BG_COLOR, DEFAULT_LINE_COLOR, GridSize, PenStyle } from "./types";
 import { LocaleSetting, setLocale, tr } from "./i18n";
 import { detectMemoryGb, rankModels, recommendedVisionModel } from "./assistant";
@@ -20,6 +22,9 @@ export interface NoteLensSettings {
 	penStyle: PenStyle;
 	/** Hex color, or "auto" to follow the page tone. */
 	penColor: string;
+	/** The inks at hand on the tray: the first pen one always follows the paper. */
+	trayInks: string[];
+	trayHighlights: string[];
 	highlighterColor: string;
 	highlighterWidth: number;
 	highlighterOpacity: number;
@@ -53,6 +58,13 @@ export interface NoteLensSettings {
 	petBubbles: boolean;
 	/** Send the board's text to the model without ticking the box every time. */
 	aiUseBoardContext: boolean;
+	/** Radius of the rubber, in screen pixels, and what it does to what it touches. */
+	eraserSize: number;
+	eraserMode: "stroke" | "partial";
+	/** What the rubber may take: everything, or the highlighter alone. */
+	eraserOnly: "all" | "highlighter";
+	/** Whether lifting the rubber goes back to the pen that was in the hand. */
+	eraserReturns: boolean;
 	/** Default font for new text boxes. */
 	defaultTextFont: CanvasFont;
 	/** Colour a new sticky note starts with. */
@@ -77,7 +89,13 @@ export const DEFAULT_SETTINGS: NoteLensSettings = {
 	defaultGridSize: "medium",
 	penWidth: 2.5,
 	penStyle: "ballpoint",
+	trayInks: ["#3b82f6", "#e5484d", "#30a46c", "#f59e0b"],
+	trayHighlights: ["#facc15", "#86efac", "#67e8f9", "#f0abfc", "#fda4af"],
 	penColor: "auto",
+	eraserSize: 12,
+	eraserMode: "stroke",
+	eraserOnly: "all",
+	eraserReturns: false,
 	highlighterColor: "#facc15",
 	highlighterWidth: 24,
 	highlighterOpacity: 0.5,
@@ -132,17 +150,25 @@ export function normalizeSettings(raw: unknown): NoteLensSettings {
 	s.aiUseBoardContext = s.aiUseBoardContext === true;
 	if (typeof s.ocrLanguage !== "string" || !s.ocrLanguage) s.ocrLanguage = DEFAULT_SETTINGS.ocrLanguage;
 	s.translationPrivateOnly = s.translationPrivateOnly === true;
+	const inks = (value: unknown, fallback: string[]) =>
+		Array.isArray(value) && value.length === fallback.length && value.every(v => typeof v === "string" && hex.test(v)) ? value as string[] : [...fallback];
+	s.trayInks = inks(s.trayInks, DEFAULT_SETTINGS.trayInks);
+	s.trayHighlights = inks(s.trayHighlights, DEFAULT_SETTINGS.trayHighlights);
 	s.inkMemory = Array.isArray(s.inkMemory) ? s.inkMemory.filter((v: unknown) => typeof v === "string") : [];
 	if (!["sans", "serif", "rounded", "mono"].includes(s.defaultTextFont)) s.defaultTextFont = "sans";
 	if (!hex.test(s.defaultStickyColor)) s.defaultStickyColor = DEFAULT_SETTINGS.defaultStickyColor;
 	if (!hex.test(s.highlighterColor)) s.highlighterColor = DEFAULT_SETTINGS.highlighterColor;
+	s.eraserSize = Math.round(Math.min(Math.max(Number(s.eraserSize) || DEFAULT_SETTINGS.eraserSize, 4), 48));
+	s.eraserMode = s.eraserMode === "partial" ? "partial" : "stroke";
+	s.eraserOnly = s.eraserOnly === "highlighter" ? "highlighter" : "all";
+	s.eraserReturns = s.eraserReturns === true;
 	s.penWidth = Math.min(Math.max(Number(s.penWidth) || DEFAULT_SETTINGS.penWidth, 1), 18);
 	s.highlighterWidth = Math.min(Math.max(Number(s.highlighterWidth) || DEFAULT_SETTINGS.highlighterWidth, 8), 48);
 	s.highlighterOpacity = Math.min(Math.max(Number(s.highlighterOpacity) || DEFAULT_SETTINGS.highlighterOpacity, 0.1), 0.9);
 	s.textSize = Math.min(Math.max(Number(s.textSize) || DEFAULT_SETTINGS.textSize, 10), 72);
 	const legacyMargin = s.defaultBackground === "margin";
 	if (legacyMargin) s.defaultBackground = "lines";
-	else if (!["blank", "dots", "grid", "lines"].includes(s.defaultBackground)) s.defaultBackground = "dots";
+	else if (!PAPERS.some(paper => paper.id === s.defaultBackground)) s.defaultBackground = "dots";
 	s.defaultMargin = legacyMargin || s.defaultMargin === true;
 	if (!["small", "medium", "large"].includes(s.defaultGridSize)) s.defaultGridSize = "medium";
 	return s;
@@ -256,14 +282,12 @@ export class NoteLensSettingTab extends PluginSettingTab {
 		const hero = containerEl.createDiv({ cls: "notelens-settings-hero" });
 		const heroMain = hero.createDiv({ cls: "notelens-settings-hero-main" });
 		const heroBadge = heroMain.createDiv({ cls: "notelens-settings-hero-badge" });
-		setIcon(heroBadge, "pen-tool");
+		setPenArt(heroBadge, "fountain");
 		const heroCopy = heroMain.createDiv({ cls: "notelens-settings-hero-copy" });
 		const titleRow = heroCopy.createDiv({ cls: "notelens-settings-hero-title-row" });
 		titleRow.createSpan({ cls: "notelens-settings-hero-title", text: "NoteLens" });
 		titleRow.createSpan({ cls: "notelens-settings-version-pill", text: `v${NOTELENS_BUILD}` });
 		heroCopy.createDiv({ cls: "notelens-settings-hero-desc", text: tr("Pizarra infinita, tinta vectorial, Word/PowerPoint y estudio local en Obsidian.") });
-		const stamp = heroCopy.createDiv({ cls: "setting-item-description notelens-build-stamp" });
-		stamp.setText(tr("NoteLens · versión cargada: {p0}", { p0: NOTELENS_BUILD }));
 
 		const heroActions = hero.createDiv({ cls: "notelens-settings-hero-actions" });
 		const resetBtn = heroActions.createEl("button", { cls: "notelens-settings-reset-btn", text: tr("Restablecer ajustes") });
@@ -456,7 +480,7 @@ export class NoteLensSettingTab extends PluginSettingTab {
 					.setName(tr("Estilo de página"))
 					.setDesc(tr("Patrón de fondo con el que se crean las pizarras nuevas."))
 					.addDropdown(d => d
-						.addOptions({ blank: tr("Liso"), dots: tr("Puntos"), grid: tr("Rejilla"), lines: tr("Rayas") })
+						.addOptions(Object.fromEntries(PAPERS.map(paper => [paper.id, tr(paper.label)])))
 						.setValue(s.defaultBackground)
 						.onChange(v => { s.defaultBackground = v as BackgroundPattern; save(); })); }
 			},

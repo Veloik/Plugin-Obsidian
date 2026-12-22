@@ -1,8 +1,8 @@
 import puppeteer from "puppeteer-core";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-const here = "C:/Users/jtiob/Desktop/Nueva carpeta/NoteLens/dev-harness";
-const browser = await puppeteer.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true, args: ["--allow-file-access-from-files","--disable-web-security","--hide-scrollbars"] });
+import { fileURLToPath, pathToFileURL } from "node:url";
+const here = path.dirname(fileURLToPath(import.meta.url));
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true, args: ["--allow-file-access-from-files","--disable-web-security","--hide-scrollbars"] });
 const page = await browser.newPage();
 page.on("pageerror", e => console.log("PAGEERROR", e.message));
 await page.setViewport({ width: 1200, height: 900 });

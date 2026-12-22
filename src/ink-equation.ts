@@ -91,8 +91,6 @@ export class InkEquationModal extends Modal {
 		const dpr = window.devicePixelRatio || 1;
 		canvas.width = BOARD_W * dpr;
 		canvas.height = BOARD_H * dpr;
-		canvas.style.width = `${BOARD_W}px`;
-		canvas.style.height = `${BOARD_H}px`;
 		const ctx = canvas.getContext("2d");
 		const hint = board.createDiv({ cls: "notelens-ink-hint", text: tr("Escribe aquí la ecuación con el lápiz o el ratón") });
 
@@ -302,7 +300,7 @@ export class InkEquationModal extends Modal {
 			return button;
 		};
 		const writeBtn = toolButton("pen-line", tr("Escribir"), () => setTool("write"));
-		const eraseBtn = toolButton("eraser", tr("Borrar"), () => setTool("erase"));
+		const eraseBtn = toolButton("eraser", tr("Goma"), () => setTool("erase"));
 		const undoButton = toolButton("undo-2", tr("Deshacer"), () => {
 			const last = this.undoStack.pop();
 			if (last) { this.redoStack.push(this.strokes); this.strokes = last; redraw(); this.scheduleRecognition(); }
@@ -311,7 +309,7 @@ export class InkEquationModal extends Modal {
 			const next = this.redoStack.pop();
 			if (next) { this.undoStack.push(this.strokes); this.strokes = next; redraw(); this.scheduleRecognition(); }
 		});
-		toolButton("trash-2", tr("Eliminar"), () => {
+		toolButton("trash-2", tr("Limpiar"), () => {
 			remember();
 			this.recognitionRevision++;
 			this.strokes = [];

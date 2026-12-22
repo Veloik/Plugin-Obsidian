@@ -32,6 +32,8 @@ try {
         for (const btn of bar.querySelectorAll("button")) {
           const svg = btn.querySelector("svg");
           if (!svg || !svg.getClientRects().length) continue;
+          // The drawn pens stand in the tray and go on under its edge: they are not icons in a box.
+          if (btn.classList.contains("is-drawn")) continue;
           const b = btn.getBoundingClientRect(), s = svg.getBoundingClientRect();
           out.push({ bar: bar.className.split(" ")[0], label: btn.getAttribute("aria-label") || btn.className.split(" ")[0], bw: b.width, bh: b.height, w: s.width, h: s.height });
         }

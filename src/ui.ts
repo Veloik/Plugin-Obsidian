@@ -1,7 +1,9 @@
 import { Menu, setIcon } from "obsidian";
+import { PAPERS, paperLayers } from "./paper";
+import { setPenArt } from "./pen-art";
+import type { BoardCommand } from "./command-palette";
 import { BackgroundPattern, CanvasFont, DocumentPage, GridSize, ShapeKind, ViewportBookmark, PenStyle, Stroke } from "./types";
 import { CANVAS_FONTS } from "./fonts";
-import { ERASER_SPRITE } from "./eraser-sprite";
 import { CanvasRenderer } from "./renderer";
 import { tr } from "./i18n";
 
@@ -23,6 +25,9 @@ export interface PanelHooks {
 	__closePages?: () => void;
 	__closeBookmarks?: () => void;
 	__clearActiveTag?: () => void;
+	/** What the bars can do, by name, for the command palette. */
+	__commands?: BoardCommand[];
+	__closeSheets?: () => void;
 }
 
 /** Reaches those slots without an `any` cast. */
@@ -70,38 +75,6 @@ export const PALETTE_COLORS = [
 	"#f87171", "#fb7185", "#c084fc", "#a78bfa", "#94a3b8", "#0f172a"
 ];
 
-/**
- * The eraser is a drawing rather than a line icon, so it goes on as an image.
- * Everywhere the board offers the tool shows the same one.
- */
-export function setEraserIcon(el: HTMLElement, size = 20): void {
-	el.empty();
-	el.addClass("notelens-eraser-icon");
-	const image = el.createEl("img", { cls: "notelens-eraser-image" });
-	image.alt = "";
-	image.width = size;
-	image.height = size;
-	// The size is stated on the element itself. A percentage would be measured
-	// against the button, and Obsidian's mobile styles leave that width to the
-	// content — which is the image, so it settled at nothing and vanished.
-	image.setCssStyles({ width: `${size}px`, height: `${size}px` });
-	image.draggable = false;
-	// Obsidian on a phone can refuse to paint an embedded image, and a tool
-	// button with nothing in it is worse than a plain icon: fall back to the
-	// line drawing the rest of the bar uses if the sprite does not arrive.
-	const fallback = () => {
-		if (!el.isConnected) return;
-		el.empty();
-		el.removeClass("notelens-eraser-icon");
-		setIcon(el, "eraser");
-	};
-	image.addEventListener("error", fallback);
-	image.addEventListener("load", () => { if (!image.naturalWidth) fallback(); });
-	image.src = ERASER_SPRITE;
-	// Some engines report the failure before a listener can run.
-	if (image.complete && !image.naturalWidth) fallback();
-}
-
 export const HIGHLIGHTER_COLORS = [
 	"#facc15", "#fde047", "#bef264", "#86efac", "#5eead4",
 	"#67e8f9", "#93c5fd", "#c4b5fd", "#f0abfc", "#fda4af"
@@ -119,34 +92,29 @@ export const PEN_STYLES: { id: PenStyle; icon: string; label: string; hint: stri
 ];
 export const penStyleById = (id: PenStyle) => PEN_STYLES.find(p => p.id === id) ?? PEN_STYLES[0];
 const HIGHLIGHTER_WIDTHS = [12, 18, 24, 32, 40];
-const ERASER_SIZES: { label: string; value: number }[] = [
-	{ label: "S", value: 6 },
-	{ label: "M", value: 10 },
-	{ label: "L", value: 22 },
-	{ label: "XL", value: 36 }
-];
 const TEXT_SIZES = [12, 16, 20, 28, 36, 48];
 const TEXT_COLORS = ["#f8fafc", "#111827", "#38bdf8", "#ef4444", "#22c55e", "#a855f7", "#eab308", "#fb923c"];
 
-const BG_OPTIONS: { id: BackgroundPattern; label: string; icon: string }[] = [
-	{ id: "blank", label: "Liso", icon: "square" },
-	{ id: "dots", label: "Puntos", icon: "grip" },
-	{ id: "grid", label: "Rejilla", icon: "layout-grid" },
-	{ id: "lines", label: "Rayas", icon: "align-justify" }
-];
+const LINE_COLORS = ["#64748b", "#94a3b8", "#cbd5e1", "#93c5fd", "#2563eb", "#14b8a6", "#ef4444"];
 
-const LINE_COLORS = [
-	"#475569", "#64748b", "#94a3b8", "#cbd5e1", "#dbeafe", "#bfdbfe",
-	"#38bdf8", "#2563eb", "#22c55e", "#eab308", "#f97316", "#ef4444",
-	"#a855f7", "#ec4899", "#14b8a6", "#0f172a"
-];
-
+/** Six boards and seven papers; any other colour comes from the last swatch. */
 const PAGE_COLORS = [
-	"#0b0e14", "#111827", "#0f172a", "#172033", "#052f3d", "#123229",
-	"#2b1d3f", "#3a2028", "#fff8ed", "#f1f5f9", "#e8f2ff", "#e8f7ee",
-	"#f7ecff", "#ffe8ee", "#ffedd6", "#f2eadf", "#dfeeff", "#dff3ea",
-	"#ece2fb", "#ffdfe9", "#ffe5c9", "#dff3f2", "#e5e6f7", "#ebe5da"
+	"#0b0e14", "#172033", "#052f3d", "#123229", "#2b1d3f", "#3a2028", "#ffffff",
+	"#fff8ed", "#f2eadf", "#e8f2ff", "#e8f7ee", "#f7ecff", "#ffe8ee"
 ];
+
+/** A name, what it does and a switch, in one line that can be pressed anywhere. */
+function createSwitchRow(parent: HTMLElement, label: string, hint: string, isOn: () => boolean, set: (on: boolean) => void): () => void {
+	const row = parent.createEl("button", { cls: "notelens-switch-row", type: "button", attr: { role: "switch" } });
+	const copy = row.createSpan({ cls: "notelens-switch-copy" });
+	copy.createSpan({ cls: "notelens-switch-name", text: label });
+	if (hint) copy.createSpan({ cls: "notelens-switch-hint", text: hint });
+	row.createSpan({ cls: "notelens-switch" });
+	const sync = () => { row.toggleClass("is-on", isOn()); row.setAttr("aria-checked", String(isOn())); };
+	row.onclick = () => { set(!isOn()); sync(); };
+	sync();
+	return sync;
+}
 
 /** Tools that open the contextual options panel. */
 const TOOLS_WITH_PANEL: ToolId[] = ["select", "pen", "highlighter", "eraser", "text", "shape"];
@@ -187,6 +155,12 @@ export interface ToolbarHost {
 	setStrokeIntensity(v: number): void;
 	setEraserSize(v: number): void;
 	setEraserMode(mode: EraserMode): void;
+	eraserOnly: "all" | "highlighter";
+	setEraserOnly(only: "all" | "highlighter"): void;
+	eraserReturns: boolean;
+	setEraserReturns(on: boolean): void;
+	/** Wipes the ink of the page the rubber is allowed to take. */
+	eraseAllInk(): void;
 	setSelectionMode(mode: SelectionMode): void;
 	fitToContent(): void;
 	toggleTagSummary(): void;
@@ -204,6 +178,8 @@ export interface ToolbarHost {
 	setBackgroundColor(hex: string): void;
 	setLineColor(hex: string): void;
 	setGridSize(size: GridSize): void;
+	/** New boards start with the paper of this one. */
+	usePaperByDefault(): void;
 	insertMathBlock(): void;
 	toggleCalculator(): void;
 	isCalculatorOpen(): boolean;
@@ -245,6 +221,17 @@ export interface ToolbarHost {
 	renameDocumentPage(id: string, title: string): void;
 	deleteDocumentPage(id: string): void;
 	toggleA4Guides(): void;
+	getTrayInks(): (string | null)[];
+	useTrayInk(index: number): void;
+	activeTrayInk(): number;
+	duplicateDocumentPage(id: string): void;
+	moveDocumentPage(id: string, to: number): void;
+	drawPageThumbnail(id: string, canvas: HTMLCanvasElement, width: number, height: number): void;
+	exportImage(to: "copy" | "save", onlySelection?: boolean): Promise<void>;
+	toggleReview(): void;
+	isReviewOpen(): boolean;
+	dueStudyCards(): number;
+	togglePalette(): void;
 	getA4GuidesEnabled(): boolean;
 	exportA4Pdf(): Promise<void>;
 	exportSharePackage(): Promise<void>;
@@ -373,8 +360,10 @@ export function createToolbar(host: ToolbarHost, container: HTMLElement): void {
 			cls: `onenote-dock-btn ${TOOLS_WITH_PANEL.includes(t.id) ? "has-options" : ""} ${host.currentTool === t.id ? "active" : ""}`
 		});
 		btn.setAttr("data-tool", t.id);
-		if (t.id === "eraser") setEraserIcon(btn, 21);
+		if (t.id === "pen") setPenArt(btn, host.penStyle);
+		else if (t.id === "highlighter" || t.id === "eraser") setPenArt(btn, t.id);
 		else setIcon(btn, t.icon);
+		btn.toggleClass("is-drawn", ["pen", "highlighter", "eraser"].includes(t.id));
 		btn.title = t.title;
 		btn.onclick = () => {
 			const reopening = host.currentTool === t.id;
@@ -417,16 +406,35 @@ export function createToolbar(host: ToolbarHost, container: HTMLElement): void {
 		const penBtn = toolButtons.get("pen");
 		if (penBtn && penBtn.getAttr("data-nib") !== host.penStyle) {
 			const nib = penStyleById(host.penStyle);
-			penBtn.empty();
-			setIcon(penBtn, nib.icon);
+			setPenArt(penBtn, nib.id);
 			penBtn.setAttr("data-nib", nib.id);
 			penBtn.title = tr("{p0} (P) — opciones al pulsar de nuevo", { p0: tr(nib.label) });
 		}
 	}
 	refreshActive();
 
-	// Current color dot: opens the panel.
+	// The inks at hand: one touch changes the colour, another on the same one opens the rest.
 	bar.createDiv({ cls: "onenote-divider" });
+	const inkRow = bar.createDiv({ cls: "notelens-tray-inks" });
+	const paintInks = () => {
+		const inks = host.getTrayInks(), active = host.activeTrayInk();
+		while (inkRow.childElementCount > inks.length) inkRow.lastElementChild?.remove();
+		inks.forEach((hex, index) => {
+			let dot = inkRow.children[index] as HTMLElement | undefined;
+			if (!dot) {
+				dot = inkRow.createEl("button", { cls: "notelens-tray-ink" });
+				dot.onclick = () => {
+					if (host.activeTrayInk() === index && TOOLS_WITH_PANEL.includes(host.currentTool)) { if (panelOpen) closePanel(); else openPanel(); return; }
+					host.useTrayInk(index);
+				};
+			}
+			dot.toggleClass("is-auto", hex === null);
+			dot.style.setProperty("--ink", hex ?? "");
+			dot.toggleClass("active", index === active);
+			dot.title = hex === null ? tr("Tinta automática: oscura en papel claro y clara en papel oscuro") : tr("Usar este color. Púlsalo otra vez para elegir otro.");
+			dot.setAttr("aria-label", dot.title);
+		});
+	};
 	const colorDot = bar.createDiv({ cls: "onenote-color-dot onenote-current-color" });
 	colorDot.title = tr("Color y opciones del lápiz");
 	const syncDot = () => {
@@ -437,6 +445,9 @@ export function createToolbar(host: ToolbarHost, container: HTMLElement): void {
 				: host.penColorHex;
 		colorDot.style.backgroundColor = activeHex;
 		bar.style.setProperty("--active-ink", activeHex);
+		toolButtons.get("pen")?.style.setProperty("--ink", host.penColorHex);
+		toolButtons.get("highlighter")?.style.setProperty("--ink", host.highlighterColorHex);
+		paintInks();
 	};
 	syncDot();
 	colorDot.onclick = () => {
@@ -456,103 +467,107 @@ export function createToolbar(host: ToolbarHost, container: HTMLElement): void {
 	redoBtn.title = tr("Rehacer (Ctrl+Shift+Z)");
 	redoBtn.onclick = () => host.redo();
 
-	const insertBar = container.createDiv({ cls: "notelens-insert-dock" });
-	shield(insertBar);
+	// On a narrow board the two side rails are sheets, opened from here.
+	const commands: BoardCommand[] = [];
+	type RailItem = { icon: string; name: string; title: string; run: (event: MouseEvent) => void; cls?: string } | null;
+	const buildRail = (cls: string, group: string, items: RailItem[]): HTMLElement[] => {
+		const rail = container.createDiv({ cls });
+		shield(rail);
+		const buttons: HTMLElement[] = [];
+		for (const item of items) {
+			if (!item) { rail.createDiv({ cls: "onenote-divider" }); continue; }
+			const btn = rail.createEl("button", { cls: `onenote-dock-btn ${item.cls ?? ""}`.trim() });
+			setIcon(btn, item.icon);
+			btn.createSpan({ cls: "notelens-rail-name", text: item.name });
+			btn.title = item.title;
+			btn.setAttr("aria-label", item.title);
+			const run = (event: MouseEvent) => { closeSheets(); item.run(event); };
+			btn.onclick = run;
+			buttons.push(btn);
+			commands.push({ icon: item.icon, label: item.title.split(":")[0].split(" (")[0], group, run: () => btn.click() });
+		}
+		return buttons;
+	};
+	const sheets: { button: HTMLElement; rail: () => HTMLElement | null; cls: string }[] = [];
+	const closeSheets = () => { for (const sheet of sheets) { container.removeClass(sheet.cls); sheet.button.removeClass("active"); sheet.button.setAttr("aria-expanded", "false"); } };
+	bar.createDiv({ cls: "onenote-divider notelens-tray-more" });
+	for (const [cls, icon, title, selector] of [
+		["is-insert-open", "plus", tr("Insertar"), ".notelens-insert-dock"],
+		["is-tools-open", "ellipsis", tr("Más herramientas"), ".notelens-document-dock"]
+	] as const) {
+		const button = bar.createEl("button", { cls: "onenote-dock-btn notelens-tray-more" });
+		setIcon(button, icon);
+		button.title = title;
+		button.setAttr("aria-label", title);
+		button.setAttr("aria-expanded", "false");
+		button.onclick = () => {
+			const opening = !container.hasClass(cls);
+			closeSheets();
+			closePanel();
+			container.toggleClass(cls, opening);
+			button.toggleClass("active", opening);
+			button.setAttr("aria-expanded", String(opening));
+		};
+		sheets.push({ button, rail: () => container.querySelector<HTMLElement>(selector), cls });
+	}
+	container.addEventListener("pointerdown", (event) => {
+		const target = event.target as Node;
+		if (sheets.some(sheet => sheet.button.contains(target) || sheet.rail()?.contains(target))) return;
+		if ((event.target as HTMLElement).closest(".onenote-quick-tags")) return;
+		closeSheets();
+	}, { capture: true });
+
 	// Three groups, by where the thing comes from: what the vault or the device
 	// already holds, what you make here on the board, and the two that act on
 	// what is already on it.
-	const pdfBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(pdfBtn, "file-text");
-	pdfBtn.title = tr("Insertar PDF de la bóveda");
-	pdfBtn.onclick = () => host.insertPdf();
-
-	const videoBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(videoBtn, "play-circle");
-	videoBtn.title = tr("Insertar vídeo: YouTube, TikTok, Instagram, X, Vimeo, Dailymotion, Loom… o un archivo de vídeo local");
-	videoBtn.onclick = () => host.insertVideo();
-
-	const imageBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(imageBtn, "image-plus");
-	imageBtn.title = tr("Insertar imagen de la bóveda");
-	imageBtn.onclick = () => host.insertImage();
-
-	const attachBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(attachBtn, "paperclip");
-	attachBtn.title = tr("Adjuntar cualquier archivo de la bóveda");
-	attachBtn.onclick = () => host.insertFile();
-
-	const linkBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(linkBtn, "link");
-	linkBtn.title = tr("Enlazar una nota o pizarra de la bóveda");
-	linkBtn.onclick = () => host.insertLink();
-
-	const uploadBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(uploadBtn, "upload");
-	uploadBtn.title = tr("Subir archivo desde el dispositivo");
-	uploadBtn.onclick = () => void host.uploadFileFromDevice();
-
-	const newDocBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(newDocBtn, "file-plus-2");
-	newDocBtn.title = tr("Documento nuevo") + ": Word / PowerPoint";
-	newDocBtn.onclick = (event) => {
+	const newDocument = (event: MouseEvent) => {
 		const menu = new Menu();
 		menu.addItem(item => item.setTitle(tr("Documento de Word")).setIcon("file-text").onClick(() => void host.insertNewOffice("docx")));
 		menu.addItem(item => item.setTitle(tr("Presentación de PowerPoint")).setIcon("presentation").onClick(() => void host.insertNewOffice("pptx")));
 		menu.showAtMouseEvent(event);
 	};
+	const insertButtons = buildRail("notelens-insert-dock", tr("Insertar"), [
+		{ icon: "sticky-note", name: tr("Nota"), title: tr("Nueva nota adhesiva"), run: () => host.addStickyNote() },
+		{ icon: "table-2", name: tr("Tabla"), title: tr("Insertar tabla"), run: () => host.insertTable() },
+		{ icon: "sigma", name: tr("Ecuación"), title: tr("Insertar ecuación: escríbela a mano y se convierte sola, o teclea la notación. También vale $x^2$ dentro de cualquier texto"), run: () => host.insertMathBlock() },
+		{ icon: "bar-chart-3", name: tr("Gráfico"), title: tr("Insertar gráfico: barras, líneas, circular, dispersión o función y = f(x)"), run: () => host.insertChart() },
+		{ icon: "code-2", name: tr("Código"), title: tr("Insertar bloque de código"), run: () => host.insertCodeBlock() },
+		{ icon: "file-plus-2", name: tr("Word o PPT"), title: tr("Documento nuevo") + ": Word / PowerPoint", run: newDocument },
+		null,
+		{ icon: "file-text", name: tr("PDF"), title: tr("Insertar PDF de la bóveda"), run: () => host.insertPdf() },
+		{ icon: "image-plus", name: tr("Imagen"), title: tr("Insertar imagen de la bóveda"), run: () => host.insertImage() },
+		{ icon: "play-circle", name: tr("Vídeo"), title: tr("Insertar vídeo: YouTube, TikTok, Instagram, X, Vimeo, Dailymotion, Loom… o un archivo de vídeo local"), run: () => host.insertVideo() },
+		{ icon: "paperclip", name: tr("Archivo"), title: tr("Adjuntar cualquier archivo de la bóveda"), run: () => host.insertFile() },
+		{ icon: "link", name: tr("Enlace"), title: tr("Enlazar una nota o pizarra de la bóveda"), run: () => host.insertLink() },
+		{ icon: "upload", name: tr("Subir"), title: tr("Subir archivo desde el dispositivo"), run: () => void host.uploadFileFromDevice() },
+		null,
+		{ icon: "mic", name: tr("Grabar"), title: tr("Grabar audio: se guarda como MP3 y se añade a la pizarra"), run: () => host.toggleRecorder() },
+		{ icon: "languages", name: tr("Traducir"), title: tr("Traducir texto"), run: () => host.translateText() }
+	]);
+	const [recorderBtn, translateBtn] = insertButtons.slice(-2);
 
-	insertBar.createDiv({ cls: "onenote-divider" });
-	const stickyBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(stickyBtn, "sticky-note");
-	stickyBtn.title = tr("Nueva nota adhesiva");
-	stickyBtn.onclick = () => host.addStickyNote();
-
-	const tableBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(tableBtn, "table-2");
-	tableBtn.title = tr("Insertar tabla");
-	tableBtn.onclick = () => host.insertTable();
-
-	const codeBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(codeBtn, "code-2");
-	codeBtn.title = tr("Insertar bloque de código");
-	codeBtn.onclick = () => host.insertCodeBlock();
-
-	const chartBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(chartBtn, "bar-chart-3");
-	chartBtn.title = tr("Insertar gráfico: barras, líneas, circular, dispersión o función y = f(x)");
-	chartBtn.onclick = () => host.insertChart();
-
-	const mathBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(mathBtn, "sigma");
-	mathBtn.title = tr("Insertar ecuación: escríbela a mano y se convierte sola, o teclea la notación. También vale $x^2$ dentro de cualquier texto");
-	mathBtn.onclick = () => host.insertMathBlock();
-
-	insertBar.createDiv({ cls: "onenote-divider" });
-	const recorderBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(recorderBtn, "mic");
-	recorderBtn.title = tr("Grabar audio: se guarda como MP3 y se añade a la pizarra");
-	recorderBtn.onclick = () => host.toggleRecorder();
-
-	const translateBtn = insertBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(translateBtn, "languages");
-	translateBtn.title = tr("Traducir texto");
-	translateBtn.onclick = () => host.translateText();
-
-	const documentBar = container.createDiv({ cls: "notelens-document-dock" });
-	shield(documentBar);
 	// Three groups again: what helps you draw on the page, what you look things
 	// up with, and what goes in and out of the vault.
-	const rulerBtn = documentBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(rulerBtn, "ruler");
-	rulerBtn.title = tr("Mostrar regla inteligente");
-	rulerBtn.onclick = () => host.toggleRuler();
-
-	// Shift, for a hand that has no keyboard to hold it down with. It is a
-	// switch rather than a press: holding a button with one thumb while the
-	// other hand draws is more than a tablet asks of anyone. It sits beside the
-	// ruler because it is the same kind of help.
-	const straightBtn = documentBar.createEl("button", { cls: "onenote-dock-btn notelens-straight-btn" });
-	setIcon(straightBtn, "slash");
+	const [rulerBtn, straightBtn, a4Btn, reviewBtn, , navBtn, calcBtn] = buildRail("notelens-document-dock", tr("Herramientas"), [
+		{ icon: "ruler", name: tr("Regla"), title: tr("Mostrar regla inteligente"), run: () => host.toggleRuler() },
+		// Shift, for a hand that has no keyboard to hold it down with. It is a
+		// switch rather than a press: holding a button with one thumb while the
+		// other hand draws is more than a tablet asks of anyone. It sits beside the
+		// ruler because it is the same kind of help.
+		{ icon: "slash", name: tr("Recta"), title: tr("Líneas rectas"), cls: "notelens-straight-btn", run: () => { host.toggleStraightLine(); paintStraight(); } },
+		{ icon: "file-stack", name: tr("Guías A4"), title: tr("Mostrar guías de página A4"), run: () => host.toggleA4Guides() },
+		null,
+		{ icon: "graduation-cap", name: tr("Repasar"), title: tr("Repasar las tarjetas tapadas"), cls: "notelens-review-btn", run: () => host.toggleReview() },
+		{ icon: "bookmark-plus", name: tr("Marcar"), title: tr("Guardar marcador de sección"), run: () => host.addViewportBookmark() },
+		{ icon: "folder-tree", name: tr("Bóveda"), title: tr("Navegar entre las pizarras y notas de la bóveda"), run: () => host.toggleNavigator() },
+		{ icon: "calculator", name: tr("Calcular"), title: tr("Calculadora científica"), run: () => host.toggleCalculator() },
+		null,
+		{ icon: "file-down", name: tr("A PDF"), title: tr("Exportar a PDF A4"), run: () => void host.exportA4Pdf() },
+		{ icon: "image-down", name: tr("A imagen"), title: tr("Guardar la página como imagen PNG"), run: () => void host.exportImage("save") },
+		{ icon: "share-2", name: tr("Compartir"), title: tr("Exportar paquete editable de NoteLens"), run: () => void host.exportSharePackage() },
+		{ icon: "package-open", name: tr("Importar"), title: tr("Importar paquete editable de NoteLens"), run: () => void host.importSharePackage() }
+	]);
+	const dueCount = reviewBtn.createSpan({ cls: "notelens-due-count hidden" });
 	// A keyboard already has the key, so the button is only for what has none.
 	straightBtn.toggleClass("hidden", !(navigator.maxTouchPoints > 0));
 	const paintStraight = () => {
@@ -565,48 +580,14 @@ export function createToolbar(host: ToolbarHost, container: HTMLElement): void {
 		straightBtn.setAttr("aria-pressed", String(on));
 	};
 	paintStraight();
-	straightBtn.addEventListener("click", (e) => {
-		e.stopPropagation();
-		host.toggleStraightLine();
-		paintStraight();
-	});
 
-	const a4Btn = documentBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(a4Btn, "file-stack");
-	a4Btn.title = tr("Mostrar guías de página A4");
-	a4Btn.onclick = () => host.toggleA4Guides();
-
-	documentBar.createDiv({ cls: "onenote-divider" });
-	const bookmarkBtn = documentBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(bookmarkBtn, "bookmark-plus");
-	bookmarkBtn.title = tr("Guardar marcador de sección");
-	bookmarkBtn.onclick = () => host.addViewportBookmark();
-
-	const navBtn = documentBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(navBtn, "folder-tree");
-	navBtn.title = tr("Navegar entre las pizarras y notas de la bóveda");
-	navBtn.onclick = () => host.toggleNavigator();
-
-	const calcBtn = documentBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(calcBtn, "calculator");
-	calcBtn.title = tr("Calculadora científica");
-	calcBtn.onclick = () => host.toggleCalculator();
-
-	documentBar.createDiv({ cls: "onenote-divider" });
-	const exportBtn = documentBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(exportBtn, "file-down");
-	exportBtn.title = tr("Exportar a PDF A4");
-	exportBtn.onclick = () => void host.exportA4Pdf();
-
-	const shareBtn = documentBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(shareBtn, "share-2");
-	shareBtn.title = tr("Exportar paquete editable de NoteLens");
-	shareBtn.onclick = () => void host.exportSharePackage();
-
-	const importBtn = documentBar.createEl("button", { cls: "onenote-dock-btn" });
-	setIcon(importBtn, "package-open");
-	importBtn.title = tr("Importar paquete editable de NoteLens");
-	importBtn.onclick = () => void host.importSharePackage();
+	panelHooks(container).__commands = [
+		...tools.map(t => ({ icon: t.icon, label: t.title.split(" (")[0], keys: /\(([A-Z])\)/.exec(t.title)?.[1], group: tr("Dibujar"), run: () => toolButtons.get(t.id)?.click() })),
+		{ icon: "undo-2", label: tr("Deshacer"), keys: "Ctrl+Z", group: tr("Editar"), run: () => host.undo() },
+		{ icon: "redo-2", label: tr("Rehacer"), keys: "Ctrl+Y", group: tr("Editar"), run: () => host.redo() },
+		...commands
+	];
+	panelHooks(container).__closeSheets = closeSheets;
 
 	panelHooks(container).__refreshToolbar = () => {
 		refreshActive();
@@ -619,6 +600,10 @@ export function createToolbar(host: ToolbarHost, container: HTMLElement): void {
 		recorderBtn.toggleClass("active", host.isRecorderOpen());
 		translateBtn.toggleClass("active", host.isTranslatorOpen());
 		a4Btn.toggleClass("active", host.getA4GuidesEnabled());
+		reviewBtn.toggleClass("active", host.isReviewOpen());
+		const due = host.dueStudyCards();
+		dueCount.setText(String(due));
+		dueCount.toggleClass("hidden", due === 0);
 	};
 	panelHooks(container).__closePenPanel = () => closePanel();
 }
@@ -689,6 +674,12 @@ export function createNavigationControls(host: ToolbarHost, container: HTMLEleme
 	full.title = tr("Pizarra a pantalla completa (Esc para salir)");
 	full.onclick = () => host.toggleFullscreen();
 
+	const palette = controls.createEl("button", { cls: "notelens-nav-btn notelens-nav-palette" });
+	setIcon(palette, "command");
+	palette.title = tr("Todas las acciones, por su nombre (Ctrl+K)");
+	palette.setAttr("aria-label", palette.title);
+	palette.onclick = () => host.togglePalette();
+
 	const help = controls.createEl("button", { cls: "notelens-nav-btn notelens-nav-help" });
 	setIcon(help, "keyboard");
 	help.title = tr("Atajos de teclado");
@@ -716,7 +707,7 @@ function createShortcutsPanel(container: HTMLElement): { toggle: () => void; isO
 	setIcon(closeBtn, "x");
 	const groups: [string, [string, string][]][] = [
 		["Herramientas", [["V", "Seleccionar"], ["L", "Lazo"], ["M", "Mano: arrastra para moverte por la pizarra"], ["P", "Lápiz (pulsa de nuevo: bolígrafo, lápiz, pluma, rotulador, pincel)"], ["H", "Subrayador"], ["E", "Goma"], ["T", "Texto"], ["S", "Formas"]]],
-		["Edición", [["Ctrl+Z / Ctrl+Y", "Deshacer / rehacer"], ["Ctrl+A", "Seleccionar todo"], ["Ctrl+D", "Duplicar selección"], ["Ctrl+C / X / V", "Copiar, cortar y pegar"], ["Supr", "Borrar selección"], ["Flechas", "Mover selección (Shift: ×10)"], ["Ctrl+F", "Buscar en la pizarra"]]],
+		["Edición", [["Ctrl+Z / Ctrl+Y", "Deshacer / rehacer"], ["Ctrl+A", "Seleccionar todo"], ["Ctrl+D", "Duplicar selección"], ["Ctrl+C / X / V", "Copiar, cortar y pegar"], ["Supr", "Borrar selección"], ["Flechas", "Mover selección (Shift: ×10)"], ["Ctrl+F", "Buscar en la pizarra"], ["Ctrl+K", "Todas las acciones, por su nombre"]]],
 		["Dibujo y texto", [["Shift + lápiz", "Línea recta"], ["Doble clic", "Nuevo cuadro de texto"], ["Doble clic en objeto", "Editar tabla, fórmula o gráfico"], ["Asa circular", "Girar la selección (Shift: 15°)"], ["Tab", "Indentar en el editor"], ["Ctrl+Enter / Esc", "Terminar de editar"], ["$…$", "Fórmula LaTeX en un texto"], ["```lang", "Convertir en bloque de código"]]],
 		["Vista", [["Rueda", "Desplazar (Shift: horizontal)"], ["Ctrl + rueda", "Zoom"], ["Alt + arrastrar", "Mover la página"], ["Botón del lápiz", "Mover la página sin cambiar de herramienta"], ["Dos dedos", "Mover la página y hacer zoom"], ["Esc", "Cerrar paneles"]]]
 	];
@@ -916,6 +907,9 @@ export function createPagesControl(host: ToolbarHost, container: HTMLElement): v
 	});
 	clearSearch = search.clear;
 	const list = panel.createDiv({ cls: "notelens-bookmarks-list notelens-pages-list" });
+	const THUMB_W = 116, THUMB_H = 82;
+	let pictures: (() => void)[] = [];
+	let dragged = false;
 	let cancelActiveRename: (() => void) | null = null;
 
 	const startRename = (item: HTMLElement, go: HTMLElement, page: DocumentPage) => {
@@ -950,6 +944,7 @@ export function createPagesControl(host: ToolbarHost, container: HTMLElement): v
 	refresh = (renameId?: string) => {
 		cancelActiveRename?.();
 		if (renameId) panelHooks(container).__closeBookmarks?.();
+		pictures = [];
 		list.empty();
 		const pages = host.getDocumentPages();
 		const active = host.getActivePageId();
@@ -965,34 +960,112 @@ export function createPagesControl(host: ToolbarHost, container: HTMLElement): v
 		for (const { page, index } of visiblePages) {
 			const item = list.createDiv({ cls: "notelens-bookmark-item notelens-page-item" });
 			item.toggleClass("active", page.id === active);
+			item.setAttr("data-page", page.id);
 			const go = item.createEl("button", { cls: "notelens-bookmark-go" });
-			go.createSpan({ cls: "notelens-page-thumbnail", text: String(index + 1) });
+			const sheet = go.createSpan({ cls: "notelens-page-thumbnail" });
+			const picture = sheet.createEl("canvas");
+			pictures.push(() => host.drawPageThumbnail(page.id, picture, THUMB_W, THUMB_H));
 			const copy = go.createSpan({ cls: "notelens-bookmark-copy" });
+			copy.createSpan({ cls: "notelens-page-number", text: String(index + 1) });
 			copy.createSpan({ cls: "notelens-bookmark-label", text: page.title });
-			if (page.id === active) copy.createSpan({ cls: "notelens-bookmark-page", text: tr("Página actual") });
-			go.title = tr("Ir a {p0}", { p0: page.title });
-			go.onclick = () => host.goToDocumentPage(page.id);
+			go.title = pages.length > 1 && !searchQuery
+				? tr("Ir a {p0}. Arrastra para cambiarla de sitio; doble clic para renombrarla.", { p0: page.title })
+				: tr("Ir a {p0}", { p0: page.title });
+			if (page.id === active) go.setAttr("aria-current", "page");
+			go.onclick = () => { if (!dragged) host.goToDocumentPage(page.id); };
 			go.ondblclick = event => { event.preventDefault(); startRename(item, go, page); };
-			const rename = item.createEl("button", { cls: "notelens-table-control" });
-			setIcon(rename, "pencil");
-			rename.title = tr("Renombrar página");
-			rename.onclick = () => startRename(item, go, page);
-			const remove = item.createEl("button", { cls: "notelens-table-control notelens-page-remove" });
-			setIcon(remove, "x");
-			remove.title = pages.length === 1 ? tr("Debe quedar al menos una página") : tr("Eliminar página");
-			remove.toggleClass("is-disabled", pages.length === 1);
-			remove.onclick = () => { if (pages.length > 1) host.deleteDocumentPage(page.id); };
+			go.addEventListener("keydown", event => {
+				if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+				event.preventDefault();
+				host.moveDocumentPage(page.id, index + (event.key === "ArrowUp" ? -1 : 1));
+				list.querySelector<HTMLElement>(`[data-page="${page.id}"] .notelens-bookmark-go`)?.focus();
+			});
+			if (pages.length > 1 && !searchQuery) go.addEventListener("pointerdown", event => startPageDrag(event, item, page.id));
+			const more = item.createEl("button", { cls: "notelens-table-control notelens-page-more" });
+			setIcon(more, "ellipsis");
+			more.title = tr("Opciones de {p0}", { p0: page.title });
+			more.setAttr("aria-label", more.title);
+			more.onclick = (event) => {
+				const menu = new Menu();
+				menu.addItem(entry => entry.setTitle(tr("Renombrar página")).setIcon("pencil").onClick(() => startRename(item, go, page)));
+				menu.addItem(entry => entry.setTitle(tr("Duplicar página")).setIcon("copy-plus").onClick(() => host.duplicateDocumentPage(page.id)));
+				menu.addItem(entry => entry.setTitle(tr("Mover antes")).setIcon("arrow-up").setDisabled(index === 0).onClick(() => host.moveDocumentPage(page.id, index - 1)));
+				menu.addItem(entry => entry.setTitle(tr("Mover después")).setIcon("arrow-down").setDisabled(index === pages.length - 1).onClick(() => host.moveDocumentPage(page.id, index + 1)));
+				menu.addSeparator();
+				menu.addItem(entry => entry.setTitle(pages.length === 1 ? tr("Debe quedar al menos una página") : tr("Eliminar página")).setIcon("trash-2").setDisabled(pages.length === 1).onClick(() => host.deleteDocumentPage(page.id)));
+				menu.showAtMouseEvent(event);
+			};
 			if (renameId === page.id) {
 				panel.removeClass("hidden");
 				startRename(item, go, page);
 			}
 		}
+		paintPictures();
+	};
+
+	/** The pictures are only drawn while someone is looking at them. */
+	const paintPictures = () => {
+		if (panel.hasClass("hidden")) return;
+		for (const paint of pictures) paint();
+	};
+
+	/** Carries a page to another place of the list; a line shows where it would land. */
+	const startPageDrag = (event: PointerEvent, item: HTMLElement, id: string) => {
+		dragged = false;
+		if (event.button !== 0) return;
+		const win = item.ownerDocument.defaultView ?? window;
+		const touch = event.pointerType === "touch";
+		let target = -1;
+		const rows = () => Array.from(list.querySelectorAll<HTMLElement>(".notelens-page-item"));
+		const clear = () => { for (const row of rows()) row.removeClass("is-drop-before", "is-drop-after"); };
+		// A finger that slides is scrolling the list; it takes the page only after resting on it.
+		let ready = !touch;
+		const hold = touch ? win.setTimeout(() => { ready = true; item.addClass("is-lifted"); }, 320) : 0;
+		const onMove = (move: PointerEvent) => {
+			if (move.pointerId !== event.pointerId) return;
+			const far = Math.hypot(move.clientX - event.clientX, move.clientY - event.clientY) > 6;
+			if (!ready) { if (far) stop(); return; }
+			if (!dragged && !far) return;
+			move.preventDefault();
+			dragged = true;
+			item.addClass("is-lifted");
+			clear();
+			const all = rows(), from = all.indexOf(item);
+			let at = all.length;
+			for (let i = 0; i < all.length; i++) {
+				const box = all[i].getBoundingClientRect();
+				const before = box.top <= move.clientY && move.clientY <= box.bottom ? move.clientX < box.left + box.width / 2 : move.clientY < box.top;
+				if (before) { at = i; break; }
+			}
+			if (at < all.length) all[at].addClass("is-drop-before"); else all[all.length - 1].addClass("is-drop-after");
+			target = at > from ? at - 1 : at;
+		};
+		const stop = () => {
+			win.clearTimeout(hold);
+			win.removeEventListener("pointermove", onMove, true);
+			win.removeEventListener("pointerup", onUp, true);
+			win.removeEventListener("pointercancel", stop, true);
+			item.removeClass("is-lifted");
+			clear();
+		};
+		const onUp = (up: PointerEvent) => {
+			if (up.pointerId !== event.pointerId) return;
+			stop();
+			if (!dragged) return;
+			// The click that ends the drag must not also open the page.
+			win.setTimeout(() => { dragged = false; }, 0);
+			if (target >= 0) host.moveDocumentPage(id, target);
+		};
+		win.addEventListener("pointermove", onMove, true);
+		win.addEventListener("pointerup", onUp, true);
+		win.addEventListener("pointercancel", stop, true);
 	};
 
 	toggle.onclick = () => {
 		const opening = panel.hasClass("hidden");
 		if (opening) panelHooks(container).__closeBookmarks?.();
 		panel.toggleClass("hidden", !opening);
+		paintPictures();
 	};
 	container.addEventListener("pointerdown", event => {
 		if (!panel.hasClass("hidden") && !panel.contains(event.target as Node) && !toggle.contains(event.target as Node)) panel.addClass("hidden");
@@ -1035,7 +1108,7 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 	function createPanelHeader(section: HTMLElement, icon: string, title: string): { heading: HTMLElement; iconWrap: HTMLElement; meta: HTMLElement } {
 		const header = section.createDiv({ cls: "notelens-tool-panel-header" });
 		const iconWrap = header.createDiv({ cls: "notelens-tool-panel-icon" });
-		if (icon === "eraser") setEraserIcon(iconWrap, 19);
+		if (icon === "eraser" || icon === "highlighter") setPenArt(iconWrap, icon);
 		else setIcon(iconWrap, icon);
 		const heading = header.createDiv({ cls: "notelens-tool-heading", text: tr(title) });
 		const meta = header.createSpan({ cls: "notelens-tool-meta" });
@@ -1097,7 +1170,7 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 	const nibHint = penSection.createDiv({ cls: "notelens-panel-hint notelens-nib-hint" });
 	for (const nib of PEN_STYLES) {
 		const b = nibRow.createEl("button", { cls: "notelens-nib" });
-		setIcon(b.createSpan({ cls: "notelens-mode-icon" }), nib.icon);
+		setPenArt(b.createSpan({ cls: "notelens-nib-art" }), nib.id);
 		b.createSpan({ text: tr(nib.label) });
 		b.title = tr(nib.hint);
 		b.setAttr("aria-label", tr(nib.label));
@@ -1134,7 +1207,7 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 		renderPreview();
 	};
 
-	penSection.createDiv({ cls: "notelens-panel-label", text: tr("Colores recientes") });
+	const recentLabel = penSection.createDiv({ cls: "notelens-panel-label", text: tr("Colores recientes") });
 	const recentRow = penSection.createDiv({ cls: "notelens-color-grid" });
 
 	penSection.createDiv({ cls: "notelens-panel-label", text: tr("Tinta") });
@@ -1251,28 +1324,19 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 	inkLine.setAttr("mask", `url(#${maskId})`);
 	const previewDisc = previewSvg.createSvg("circle", { cls: "notelens-eraser-preview-disc" });
 
-	eraserSection.createDiv({ cls: "notelens-panel-label", text: tr("Tamaño de la goma") });
-	const eraserRow = eraserSection.createDiv({ cls: "notelens-eraser-sizes" });
-	const eraserBtns: [HTMLElement, number][] = [];
-	const biggest = Math.max(...ERASER_SIZES.map(s => s.value));
-	for (const s of ERASER_SIZES) {
-		const b = eraserRow.createEl("button", { cls: "notelens-eraser-choice" });
-		const disc = b.createSpan({ cls: "notelens-eraser-disc" });
-		// The dots keep the real proportion between sizes, with a floor so the
-		// smallest is still a target you can hit with a finger.
-		const diameter = Math.round(10 + 20 * (s.value / biggest));
-		disc.style.setProperty("--disc", `${diameter}px`);
-		b.createSpan({ cls: "notelens-eraser-size-label", text: tr(s.label) });
-		b.title = tr("Goma {p0} ({p1}px)", { p0: tr(s.label), p1: s.value });
-		b.onclick = () => { host.setEraserSize(s.value); refresh(); };
-		eraserBtns.push([b, s.value]);
-	}
-	eraserSection.createDiv({ cls: "notelens-panel-label", text: tr("Modo") });
+	const eraserSizeRow = eraserSection.createDiv({ cls: "notelens-size-row" });
+	eraserSizeRow.createSpan({ cls: "notelens-size-dot" });
+	const eraserSlider = eraserSizeRow.createEl("input", { type: "range", cls: "onenote-width-slider notelens-tool-slider" });
+	eraserSlider.min = "4"; eraserSlider.max = "48"; eraserSlider.step = "1";
+	eraserSlider.setAttr("aria-label", tr("Tamaño de la goma"));
+	eraserSlider.oninput = () => { host.setEraserSize(Number(eraserSlider.value)); refresh(); };
+	eraserSizeRow.createSpan({ cls: "notelens-size-dot is-big" });
+
 	const eraserModeRow = eraserSection.createDiv({ cls: "notelens-choice-row" });
 	const eraserModeBtns: [HTMLElement, EraserMode][] = [];
 	for (const mode of [
-		{ id: "stroke" as EraserMode, icon: "eraser", label: "Trazo entero", hint: "Toca y desaparece entero" },
-		{ id: "partial" as EraserMode, icon: "scissors", label: "Solo lo que tocas", hint: "Corta justo por donde pasas" }
+		{ id: "stroke" as EraserMode, icon: "eraser", label: "Trazo entero", hint: "Desaparece al tocarlo" },
+		{ id: "partial" as EraserMode, icon: "scissors", label: "Solo lo que tocas", hint: "Corta por donde pasas" }
 	]) {
 		const b = eraserModeRow.createEl("button", { cls: "notelens-choice-card" });
 		const top = b.createDiv({ cls: "notelens-choice-top" });
@@ -1282,7 +1346,13 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 		b.onclick = () => { host.setEraserMode(mode.id); refresh(); };
 		eraserModeBtns.push([b, mode.id]);
 	}
-	const eraserHint = eraserSection.createDiv({ cls: "notelens-panel-hint" });
+	const eraserSwitches = eraserSection.createDiv({ cls: "notelens-switches" });
+	const syncOnlyMarker = createSwitchRow(eraserSwitches, tr("Solo el subrayador"), tr("La letra queda a salvo"), () => host.eraserOnly === "highlighter", on => host.setEraserOnly(on ? "highlighter" : "all"));
+	const syncReturns = createSwitchRow(eraserSwitches, tr("Volver al lápiz"), tr("Al levantar la goma"), () => host.eraserReturns, on => host.setEraserReturns(on));
+	const wipe = eraserSection.createEl("button", { cls: "notelens-panel-action", type: "button" });
+	setIcon(wipe.createSpan(), "trash-2");
+	const wipeText = wipe.createSpan();
+	wipe.onclick = () => { host.eraseAllInk(); close(); };
 
 	/** Keeps the preview showing the size and mode that are actually selected. */
 	const refreshEraserPreview = () => {
@@ -1408,12 +1478,11 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 
 		for (const [dot, w] of widthDots) dot.toggleClass("active", Math.abs(host.strokeWidth - w) < 0.01);
 		for (const [dot, w] of highlighterDots) dot.toggleClass("active", Math.abs(host.highlighterWidth - w) < 0.01);
-		for (const [b, v] of eraserBtns) b.toggleClass("active", host.eraserSize === v);
+		eraserSlider.value = String(host.eraserSize);
+		syncOnlyMarker(); syncReturns();
+		wipeText.setText(host.eraserOnly === "all" ? tr("Borrar toda la tinta de la página") : tr("Borrar todo el subrayado de la página"));
 		for (const [b, mode] of eraserModeBtns) b.toggleClass("active", host.eraserMode === mode);
 		refreshEraserPreview();
-		eraserHint.setText(host.eraserMode === "partial"
-			? tr("Corta el trazo justo donde pasas la goma, como en OneNote.")
-			: tr("Borra el trazo entero al tocarlo."));
 		for (const [b, v] of textBtns) b.toggleClass("active", host.textSize === v);
 		fontSelect.value = host.textFont;
 		for (const [b, kind] of shapeButtons) b.toggleClass("active", host.shapeKind === kind);
@@ -1428,8 +1497,8 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 		colorInput.value = host.penColorHex;
 		const nib = penStyleById(host.penStyle);
 		penHeading.setText(tr(nib.label));
-		penHeadingIcon.empty();
-		setIcon(penHeadingIcon, nib.icon);
+		setPenArt(penHeadingIcon, nib.id);
+		panel.style.setProperty("--ink", tool === "highlighter" ? host.highlighterColorHex : host.penColorHex);
 		penMeta.setText(`${host.strokeWidth} px`);
 		hlHeader.meta.setText(`${host.highlighterWidth} px · ${Math.round(host.highlighterIntensity * 100)}%`);
 		eraserHeader.meta.setText(`${host.eraserSize} px`);
@@ -1450,13 +1519,10 @@ function createOptionsPanel(host: ToolbarHost, container: HTMLElement, close: ()
 		highlighterColorInput.value = host.highlighterColorHex;
 
 		recentRow.empty();
-		if (host.recentColors.length === 0) {
-			recentRow.createDiv({ cls: "notelens-recent-empty", text: tr("Sin colores recientes") });
-		} else {
-			for (const c of host.recentColors) {
-				const sw = addColorSwatch(recentRow, c);
-				sw.toggleClass("is-selected", c.toLowerCase() === host.penColorHex.toLowerCase());
-			}
+		recentLabel.toggleClass("hidden", host.recentColors.length === 0);
+		for (const c of host.recentColors) {
+			const sw = addColorSwatch(recentRow, c);
+			sw.toggleClass("is-selected", c.toLowerCase() === host.penColorHex.toLowerCase());
 		}
 	}
 
@@ -1511,152 +1577,102 @@ export function createQuickTagsBar(
 export function createSettingsPanel(host: ToolbarHost, container: HTMLElement): void {
 	const btn = container.createEl("button", { cls: "notelens-settings-btn" });
 	setIcon(btn, "settings");
-	btn.setAttr("aria-label", tr("Formato del fondo"));
-	btn.title = tr("Formato del fondo");
+	btn.setAttr("aria-label", tr("Papel"));
+	btn.title = tr("Papel: estilo, color y líneas");
 	shield(btn);
 
 	const panel = container.createDiv({ cls: "notelens-settings-panel hidden" });
 	shield(panel);
 
 	const header = panel.createDiv({ cls: "notelens-settings-header" });
-	const headerTitle = header.createDiv({ cls: "notelens-settings-header-title" });
-	const headerIcon = headerTitle.createSpan({ cls: "notelens-settings-header-icon" });
-	setIcon(headerIcon, "sliders-horizontal");
-	headerTitle.createSpan({ text: tr("Formato del fondo") });
+	header.createDiv({ cls: "notelens-settings-header-title", text: tr("Papel") });
 	const closeBtn = header.createEl("button", { cls: "notelens-embed-close" });
 	setIcon(closeBtn, "x");
+	closeBtn.setAttr("aria-label", tr("Cerrar"));
 	closeBtn.onclick = () => panel.addClass("hidden");
 
-	// --- Pattern ---
-	panel.createDiv({ cls: "notelens-settings-label", text: tr("Estilo de página") });
-	const bgRow = panel.createDiv({ cls: "notelens-settings-row notelens-settings-row-grid" });
-	const activeBackground = host.background === "margin" ? "lines" : host.background;
-	const bgButtons: [HTMLElement, BackgroundPattern][] = [];
-	for (const opt of BG_OPTIONS) {
-		const b = bgRow.createEl("button", {
-			cls: `notelens-settings-choice ${activeBackground === opt.id ? "active" : ""}`
-		});
-		const iconEl = b.createSpan({ cls: "notelens-settings-choice-icon" });
-		setIcon(iconEl, opt.icon);
+	// Each paper is shown as it is: in the colours the page has right now.
+	const paperGrid = panel.createDiv({ cls: "notelens-paper-grid notelens-settings-row-grid" });
+	const papers: [HTMLElement, HTMLElement, BackgroundPattern][] = [];
+	for (const opt of PAPERS) {
+		const b = paperGrid.createEl("button", { cls: "notelens-settings-choice notelens-paper-choice", type: "button" });
+		const sheet = b.createSpan({ cls: "notelens-paper-sheet" });
 		b.createSpan({ cls: "notelens-settings-choice-label", text: tr(opt.label) });
-		b.title = tr(opt.label);
-		b.onclick = () => {
-			host.setBackground(opt.id);
-			bgRow.querySelectorAll(".notelens-settings-choice").forEach(c => c.removeClass("active"));
-			b.addClass("active");
-		};
-		bgButtons.push([b, opt.id]);
+		b.onclick = () => host.setBackground(opt.id);
+		papers.push([b, sheet, opt.id]);
 	}
 
-	const marginControl = panel.createEl("label", { cls: "notelens-settings-margin" });
-	const marginIcon = marginControl.createSpan({ cls: "notelens-settings-margin-icon" });
-	setIcon(marginIcon, "separator-vertical");
-	const marginCopy = marginControl.createSpan({ cls: "notelens-settings-margin-copy" });
-	marginCopy.createSpan({ cls: "notelens-settings-margin-title", text: tr("Margen izquierdo") });
-	marginCopy.createSpan({ cls: "notelens-settings-margin-hint", text: tr("Independiente del estilo") });
-	// A button, not a checkbox: Obsidian themes restyle checkboxes and the
-	// switch came out looking broken in some of them.
-	const marginToggle = marginControl.createEl("button", { cls: "notelens-settings-margin-toggle" });
-	marginToggle.type = "button";
-	marginToggle.setAttr("role", "switch");
-	const syncMarginToggle = () => {
-		marginToggle.toggleClass("is-on", host.marginEnabled);
-		marginToggle.setAttr("aria-checked", host.marginEnabled ? "true" : "false");
-		marginToggle.title = host.marginEnabled ? tr("Ocultar el margen izquierdo") : tr("Mostrar el margen izquierdo");
+	const swatchRow = (cls: string, colors: string[], label: string, current: () => string, pick: (hex: string) => void) => {
+		const row = panel.createDiv({ cls: `notelens-paper-swatches ${cls}` });
+		const list: [HTMLElement, string][] = [];
+		for (const hex of colors) {
+			const sw = row.createEl("button", { cls: "notelens-paper-swatch", type: "button", attr: { "aria-label": hex } });
+			sw.title = hex;
+			sw.style.setProperty("--swatch", hex);
+			sw.onclick = () => pick(hex);
+			list.push([sw, hex]);
+		}
+		const own = row.createEl("label", { cls: "notelens-paper-swatch is-own" });
+		own.title = label;
+		const input = own.createEl("input", { type: "color", attr: { "aria-label": label } });
+		input.oninput = () => { own.style.setProperty("--swatch", input.value); };
+		input.onchange = () => pick(input.value);
+		return () => {
+			const now = current().toLowerCase();
+			let known = false;
+			for (const [sw, hex] of list) { const on = hex === now; known ||= on; sw.toggleClass("active", on); }
+			own.toggleClass("active", !known);
+			own.style.setProperty("--swatch", known ? "transparent" : now);
+			input.value = now;
+		};
 	};
-	marginToggle.setAttr("aria-label", tr("Mostrar margen izquierdo"));
-	marginToggle.onclick = (event) => {
-		event.preventDefault();
-		host.setMarginEnabled(!host.marginEnabled);
-		syncMarginToggle();
-	};
-	syncMarginToggle();
 
-	// --- Grid size ---
-	panel.createDiv({ cls: "notelens-settings-label", text: tr("Tamaño de cuadrícula") });
-	const gridRow = panel.createDiv({ cls: "notelens-settings-row notelens-settings-segmented" });
+	panel.createDiv({ cls: "notelens-settings-label", text: tr("Color") });
+	const syncPageColors = swatchRow("is-page", PAGE_COLORS, tr("Otro color de página"), () => host.backgroundColor, hex => host.setBackgroundColor(hex));
+
+	const lineBlock = panel.createDiv({ cls: "notelens-paper-lines" });
+	lineBlock.createDiv({ cls: "notelens-settings-label", text: tr("Líneas") });
+	const gridRow = lineBlock.createDiv({ cls: "notelens-settings-segmented" });
 	const gridButtons: [HTMLElement, GridSize][] = [];
 	for (const opt of [{ id: "small" as GridSize, label: "Pequeña" }, { id: "medium" as GridSize, label: "Mediana" }, { id: "large" as GridSize, label: "Grande" }]) {
-		const b = gridRow.createEl("button", { cls: "notelens-settings-choice" });
+		const b = gridRow.createEl("button", { cls: "notelens-settings-choice", type: "button" });
 		b.createSpan({ cls: "notelens-settings-choice-label", text: tr(opt.label) });
-		b.onclick = () => {
-			host.setGridSize(opt.id);
-			for (const [btn, id] of gridButtons) btn.toggleClass("active", id === opt.id);
-		};
+		b.onclick = () => host.setGridSize(opt.id);
 		gridButtons.push([b, opt.id]);
 	}
-	for (const [btn, id] of gridButtons) btn.toggleClass("active", id === host.gridSize);
+	const syncLineColors = swatchRow("is-line", LINE_COLORS, tr("Otro color de línea"), () => host.lineColor, hex => host.setLineColor(hex));
 
-	// --- Line color ---
-	panel.createDiv({ cls: "notelens-settings-label", text: tr("Color de línea") });
-	const lineRow = panel.createDiv({ cls: "notelens-color-grid" });
-	const lineSwatches: [HTMLElement, string][] = [];
-	for (const c of LINE_COLORS) {
-		const sw = lineRow.createDiv({ cls: "notelens-color-swatch" });
-		sw.style.backgroundColor = c;
-		sw.title = c;
-		if (c === host.lineColor) sw.addClass("active");
-		sw.onclick = () => {
-			host.setLineColor(c);
-			lineRow.querySelectorAll(".notelens-color-swatch").forEach(s => s.removeClass("active"));
-			sw.addClass("active");
-		};
-		lineSwatches.push([sw, c]);
-	}
+	const syncMargin = createSwitchRow(panel, tr("Margen izquierdo"), "", () => host.marginEnabled, on => host.setMarginEnabled(on));
 
-	// --- Page color ---
-	panel.createDiv({ cls: "notelens-settings-label", text: tr("Color de página") });
-	const pageGrid = panel.createDiv({ cls: "notelens-color-grid" });
-	const pageSwatches: [HTMLElement, string][] = [];
-	for (const c of PAGE_COLORS) {
-		const sw = pageGrid.createDiv({ cls: "notelens-color-swatch" });
-		sw.style.backgroundColor = c;
-		sw.title = c;
-		if (c.toLowerCase() === host.backgroundColor.toLowerCase()) sw.addClass("active");
-		sw.onclick = () => {
-			host.setBackgroundColor(c);
-			pageGrid.querySelectorAll(".notelens-color-swatch").forEach(s => s.removeClass("active"));
-			sw.addClass("active");
-		};
-		pageSwatches.push([sw, c]);
-	}
-
-	const customPage = panel.createDiv({ cls: "notelens-custom-color notelens-paper-custom" });
-	setIcon(customPage.createSpan({ cls: "notelens-mode-icon" }), "palette");
-	customPage.createSpan({ text: tr(" Color de página personalizado") });
-	const customPageInput = customPage.createEl("input");
-	customPageInput.type = "color";
-	customPageInput.value = host.backgroundColor;
-	customPageInput.onchange = () => {
-		host.setBackgroundColor(customPageInput.value);
-		pageGrid.querySelectorAll(".notelens-color-swatch").forEach(s => s.removeClass("active"));
-	};
-
-	// --- Actions ---
-	panel.createDiv({ cls: "notelens-settings-sep" });
 	const footer = panel.createDiv({ cls: "notelens-settings-footer" });
-	const resetBtn = footer.createEl("button", { cls: "notelens-settings-action" });
-	setIcon(resetBtn.createSpan(), "maximize");
-	resetBtn.createSpan({ text: tr(" Restablecer vista") });
-	resetBtn.onclick = () => {
-		host.resetView();
-		panel.addClass("hidden");
-	};
-	const openSettings = footer.createEl("button", { cls: "notelens-settings-link" });
-	setIcon(openSettings.createSpan(), "settings-2");
-	openSettings.createSpan({ text: tr("Ajustes del plugin") });
+	const asDefault = footer.createEl("button", { cls: "notelens-settings-action", type: "button", text: tr("Usar en pizarras nuevas") });
+	asDefault.onclick = () => host.usePaperByDefault();
+	const openSettings = footer.createEl("button", { cls: "notelens-settings-link", type: "button", text: tr("Más ajustes") });
 	openSettings.title = tr("Abre los ajustes de NoteLens en Obsidian");
 	openSettings.onclick = () => { panel.addClass("hidden"); host.openPluginSettings(); };
 
-	panelHooks(container).__refreshPaperSettings = () => {
+	const refreshPaper = () => {
 		const current = host.background === "margin" ? "lines" : host.background;
-		for (const [button, pattern] of bgButtons) button.toggleClass("active", pattern === current);
+		for (const [button, sheet, pattern] of papers) {
+			button.toggleClass("active", pattern === current);
+			// A whole Cornell sheet has to fit in the drawing, so it is seen from further away.
+			const scale = pattern === "cornell" ? 0.055 : pattern === "music" ? 0.3 : 0.34;
+			const layers = paperLayers(pattern, host.lineColor, host.lineColor, pattern === "cornell" ? 110 : 26, { x: pattern === "cornell" ? 4 : 5, y: pattern === "cornell" ? -14 : pattern === "music" ? -6 : 5, scale });
+			sheet.setCssStyles({
+				backgroundColor: host.backgroundColor,
+				backgroundImage: layers.map(l => l.image).join(", ") || "none",
+				backgroundSize: layers.map(l => l.size).join(", "),
+				backgroundPosition: layers.map(l => l.position).join(", "),
+				backgroundRepeat: layers.map(l => l.repeat).join(", ")
+			});
+		}
 		for (const [button, size] of gridButtons) button.toggleClass("active", size === host.gridSize);
-		for (const [sw, hex] of lineSwatches) sw.toggleClass("active", hex.toLowerCase() === host.lineColor.toLowerCase());
-		for (const [sw, hex] of pageSwatches) sw.toggleClass("active", hex.toLowerCase() === host.backgroundColor.toLowerCase());
-		customPageInput.value = host.backgroundColor;
-		syncMarginToggle();
+		lineBlock.toggleClass("is-disabled", current === "blank" && !host.marginEnabled);
+		syncPageColors(); syncLineColors(); syncMargin();
 	};
+	refreshPaper();
+	for (const type of ["click", "change"]) panel.addEventListener(type, () => refreshPaper());
+	panelHooks(container).__refreshPaperSettings = refreshPaper;
 
 	btn.onclick = (e) => {
 		e.stopPropagation();

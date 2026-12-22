@@ -1,0 +1,27 @@
+/* What Obsidian does to a plain control, written out so that every run meets it.
+   The app dresses <button>, <input> and <select> itself, with selectors that weigh
+   more than one class, and a board that forgot it looked right here and wrong in
+   the app. The plate is a colour nobody would choose: if it shows, it leaked. */
+body {
+  --interactive-normal: #ff00ff;
+  --interactive-hover: #ff00ff;
+  --background-modifier-form-field: #ff00ff;
+  --input-height: 30px;
+}
+button {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: var(--input-height); padding: 4px 12px; border: 0; border-radius: 5px;
+  color: var(--text-normal); font-family: inherit; font-size: 13px; white-space: nowrap; outline: none; user-select: none;
+}
+button:not(.clickable-icon) { color: var(--text-normal); background-color: var(--interactive-normal); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
+@media (hover: hover) { button:hover { background-color: var(--interactive-hover); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); } }
+select, .dropdown { height: var(--input-height); padding: 0 26px 0 9px; border: 0; border-radius: 5px; background-color: var(--interactive-normal); color: var(--text-normal); font-family: inherit; font-size: 13px; appearance: none; }
+textarea, input[type="text"], input[type="search"], input[type="number"], input[type="password"] {
+  padding: 4px 8px; border: 1px solid var(--background-modifier-border); border-radius: 5px;
+  background: var(--background-modifier-form-field); color: var(--text-normal); font-family: inherit; font-size: 13px; outline: none;
+}
+input[type="text"], input[type="search"], input[type="number"], input[type="password"] { height: var(--input-height); }
+input[type="range"] { width: 100px; height: 3px; padding: 0; border-radius: 3px; background-color: var(--interactive-normal); appearance: none; outline: none; }
+input[type="range"]::-webkit-slider-thumb { width: 18px; height: 18px; border-radius: 50%; background: #ffffff; appearance: none; }
+input[type="checkbox"] { width: 15px; height: 15px; margin: 0 6px 0 0; border: 1px solid #666666; border-radius: 4px; appearance: none; }
+input[type="checkbox"]:checked { background-color: var(--interactive-accent); }

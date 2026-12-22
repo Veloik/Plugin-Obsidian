@@ -1,4 +1,4 @@
-import { RemoteVideoProvider, Stroke, StrokePoint } from "./types";
+import { RemoteVideoProvider, Shape, Stroke, StrokePoint } from "./types";
 
 /**
  * Drops the emoji a label starts with, leaving the words. The zero-width joiner
@@ -128,6 +128,42 @@ function circleSegmentSpan(a: StrokePoint, b: StrokePoint, cx: number, cy: numbe
 	const t1 = (-lin + root) / (2 * quad);
 	if (t1 < 0 || t0 > 1) return null;
 	return [Math.max(0, t0), Math.min(1, t1)];
+}
+
+/** Whether a circle touches a shape: its outline, or its inside too when it is filled. */
+export function shapeHit(shape: Shape, x: number, y: number, radius: number): boolean {
+	const x0 = Math.min(shape.x, shape.x + shape.w), x1 = Math.max(shape.x, shape.x + shape.w);
+	const y0 = Math.min(shape.y, shape.y + shape.h), y1 = Math.max(shape.y, shape.y + shape.h);
+	const r = radius + shape.width / 2;
+	if (shape.rotation) {
+		const a = -shape.rotation * Math.PI / 180, ox = x - (x0 + x1) / 2, oy = y - (y0 + y1) / 2;
+		x = (x0 + x1) / 2 + ox * Math.cos(a) - oy * Math.sin(a);
+		y = (y0 + y1) / 2 + ox * Math.sin(a) + oy * Math.cos(a);
+	}
+	if (x < x0 - r || x > x1 + r || y < y0 - r || y > y1 + r) return false;
+	const segment = (ax: number, ay: number, bx: number, by: number): boolean => {
+		const dx = bx - ax, dy = by - ay, length = dx * dx + dy * dy;
+		const t = length ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length)) : 0;
+		return Math.hypot(x - ax - t * dx, y - ay - t * dy) <= r;
+	};
+	if (shape.kind === "line" || shape.kind === "arrow") return segment(shape.x, shape.y, shape.x + shape.w, shape.y + shape.h);
+	const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+	let outline: [number, number][];
+	if (shape.kind === "ellipse") {
+		outline = Array.from({ length: 48 }, (_, i) => {
+			const a = i / 48 * Math.PI * 2;
+			return [cx + Math.cos(a) * (x1 - x0) / 2, cy + Math.sin(a) * (y1 - y0) / 2];
+		});
+	} else if (shape.kind === "diamond") outline = [[cx, y0], [x1, cy], [cx, y1], [x0, cy]];
+	else if (shape.kind === "triangle") outline = [[cx, y0], [x1, y1], [x0, y1]];
+	else outline = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+	let inside = false;
+	for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+		const [ax, ay] = outline[i], [bx, by] = outline[j];
+		if (segment(ax, ay, bx, by)) return true;
+		if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+	}
+	return inside && !!shape.fill && (shape.fillOpacity ?? 0) > 0;
 }
 
 export function hitTestStrokes(strokes: Stroke[], x: number, y: number, slop = 8): number {

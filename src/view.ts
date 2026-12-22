@@ -1,9 +1,19 @@
+import { PAPERS, paperLayers } from "./paper";
+import { Arrangement, Box, arrange } from "./arrange";
+import { captureScene, drawPageThumbnail } from "./scene-image";
+import { cellText, isFormula, sortRows, toMarkdownTable } from "./table-formulas";
+import { grade, isDue } from "./review";
+import { createReviewPanel } from "./review-panel";
+import { BoardCommand, createCommandPalette } from "./command-palette";
+import { STARTERS, StarterId, buildStarter, drawStarter } from "./starters";
+import { localStamp } from "./local-date";
+import { HostWindow, WindowBinding, windowOf } from "./windows";
 import { tidyFormulaText } from "./formula-text";
 export { tidyFormulaText } from "./formula-text";
 import { clipInkToRect } from "./ink-region";
 import { FileView, Menu, Notice, Platform, TAbstractFile, TFile, WorkspaceLeaf, finishRenderMath, loadMathJax, loadPrism, renderMath, setIcon } from "obsidian";
 import { AngleUnit, createCalculatorPanel } from "./calculator";
-import { createRecorderPanel } from "./recorder";
+import { createRecorderPanel, formatClock, RecorderPanel } from "./recorder";
 import { toRenderableLatex } from "./asciimath";
 import { MATH_GROUPS, insertMathSnippet } from "./math-palette";
 import { buildSharePackage, importSharePackage as importShareArchive } from "./exchange";
@@ -20,10 +30,10 @@ import { HistoryManager } from "./history";
 import { PersistenceManager } from "./persistence";
 import { conflictOriginal, mergeDocuments } from "./sync";
 import {
-	Badge, CanvasFont, CanvasTable, DocumentPage, Embed, EmbedKind, OneNoteDocument, PenStyle, Shape, ShapeKind, Stroke, TextBox, ViewportBookmark,
+	Badge, CanvasFont, CanvasTable, DocumentPage, Embed, EmbedKind, OneNoteDocument, PenStyle, Shape, ShapeKind, Stroke, StudyState, TextBox, ViewportBookmark,
 	ChartData, createDocumentPage, createEmptyDocument, genId, migrateDocument
 } from "./types";
-import { clamp, cutStrokeAround, hexToRgba, hitTestStrokes, isLightColor, setColorAlpha, stripLeadingEmoji } from "./tools";
+import { clamp, cutStrokeAround, hexToRgba, hitTestStrokes, isLightColor, setColorAlpha, shapeHit, stripLeadingEmoji } from "./tools";
 import { newOfficeFile } from "./office";
 import { OfficeTemplateModal, officeTitle } from "./office-view";
 import { EmbedHost, EpubModeModal, ImagePickModal, NoteOrBoardPickModal, PdfModeModal, PdfPickModal, VaultFilePickModal, VideoInsertModal, renderEmbedFrame } from "./embeds";
@@ -34,11 +44,12 @@ import { recognizeInkText } from "./ink-text";
 import { foldForSearch, inkRuns, inkTextMatches } from "./ink-search";
 import { recognizeShape } from "./ink-shape";
 import { ChartEditorModal, DEFAULT_CHART, specFromTable } from "./charts";
-import { HOVER_NOTE_BOARD_HEIGHT, HOVER_NOTE_BOARD_WIDTH, HoverNoteContent, HoverNoteModal } from "./hover-note";
+import { HoverNoteContent, HoverNoteLook, HoverNoteModal } from "./hover-note";
+import { showDrawing, tagPicture } from "./tag-ink";
 import { InkEquationModal } from "./ink-equation";
 import { AssistantAction, BoardUtility, createAssistantPet } from "./assistant";
 import { EXPERIMENTAL } from "./features";
-import { panelHooks, EraserMode, QUICK_TAGS, QuickTag, SelectionMode, ToolId, ToolbarHost, setEraserIcon, createBoardTitle, createBookmarksControl, createFocusModeControl, createNavigationControls, createPagesControl, createPanelSearch, createQuickTagsBar, createSettingsPanel, createToolbar, matchesPanelSearch, quickTagById } from "./ui";
+import { panelHooks, PEN_STYLES, EraserMode, QUICK_TAGS, QuickTag, SelectionMode, ToolId, ToolbarHost, createBoardTitle, createBookmarksControl, createFocusModeControl, createNavigationControls, createPagesControl, createPanelSearch, createQuickTagsBar, createSettingsPanel, createToolbar, matchesPanelSearch, quickTagById } from "./ui";
 import { BackgroundPattern, DEFAULT_BG_COLOR, DEFAULT_LINE_COLOR, GridSize, TextRun } from "./types";
 import { Locale, getLocale, tr } from "./i18n";
 
@@ -336,8 +347,15 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	highlighterColorHex = "#facc15";
 	highlighterWidth = 24;
 	highlighterIntensity = 0.5;
-	eraserSize = 10;
+	eraserSize = 12;
 	eraserMode: EraserMode = "stroke";
+	eraserOnly: "all" | "highlighter" = "all";
+	eraserReturns = false;
+	/** The pen that was in the hand before the rubber, to go back to it. */
+	private toolBeforeEraser: ToolId = "pen";
+	private lastErasePoint: { x: number; y: number } | null = null;
+	private eraseGhostEl: SVGElement | null = null;
+	private rememberTimer: number | null = null;
 	selectionMode: SelectionMode = "rect";
 	private lassoPoints: { x: number; y: number }[] = [];
 	private lassoEl: SVGSVGElement | null = null;
@@ -423,7 +441,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	}
 	calculatorUnit: AngleUnit = "deg";
 	private calculator: { toggle: () => void; isOpen: () => boolean } | null = null;
-	private recorder: { toggle: () => void; isOpen: () => boolean } | null = null;
+	private recorder: RecorderPanel | null = null;
 	private translator: { open: () => void; toggle: () => void; isOpen: () => boolean } | null = null;
 	private navigator: { toggle: () => void; isOpen: () => boolean } | null = null;
 	get currentPath(): string | null { return this.file?.path ?? null; }
@@ -483,6 +501,13 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	private loadFailed = false;
 	/** True between a pointer going down on the board and its release, when the document must not be swapped. */
 	private pointerHeld = false;
+	private trayInkSlot = 4;
+	private review: { toggle: () => void; isOpen: () => boolean } | null = null;
+	private palette: { toggle: () => void; close: () => void; isOpen: () => boolean } | null = null;
+	private paperKey = "";
+	private embedCleanups: (() => void)[] = [];
+	private reloadTimer = 0;
+	private readonly windowBinding = new WindowBinding();
 	private externalRetry: number | null = null;
 	private syncBannerEl: HTMLElement | null = null;
 	/** Conflict copies the user chose to leave alone for this session. */
@@ -542,6 +567,10 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		container.addClass("onenote-workspace-host");
 
 		this.workspaceEl = container.createDiv({ cls: "onenote-workspace" });
+		// A panel closed from its own cross also lets go of its button on the rail.
+		this.workspaceEl.addEventListener("click", (e) => {
+			if ((e.target as Element).closest?.(".notelens-embed-close")) this.syncToolbar();
+		});
 		this.workspaceEl.setAttr("data-bg", this.data.background);
 		try {
 			this.penEverSeen = this.app.loadLocalStorage(PEN_SEEN_KEY) === true;
@@ -601,24 +630,16 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			}
 		}).catch(() => { /* highlighting is optional */ });
 		this.setupEvents();
-		this.registerDomEvent(document, "visibilitychange", () => {
-			if (document.visibilityState === "hidden") {
-				this.syncActivePageMeta();
-				void this.saver?.flush(this.data);
-			}
-		});
-		this.registerDomEvent(window, "pagehide", () => {
-			this.syncActivePageMeta();
-			void this.saver?.flush(this.data);
-		});
-		this.registerDomEvent(document, "fullscreenchange", () => {
-			this.workspaceEl.toggleClass("is-fullscreen", this.isFullscreen());
+		this.bindWindow(windowOf(this.containerEl));
+		this.register(this.containerEl.onWindowMigrated(win => {
+			this.bindWindow(win as HostWindow);
+			// Another screen may have another density: the ink is drawn again for it.
+			this.coarsePointerCache = null;
 			this.handleResize();
 			this.syncToolbar();
-		});
-
-		this.resizeObserver = new ResizeObserver(() => this.handleResize());
-		this.resizeObserver.observe(this.workspaceEl);
+		}));
+		this.register(() => this.windowBinding.release());
+		this.register(() => this.releaseEmbeds());
 
 		this.handleResize();
 		this.renderAll();
@@ -628,6 +649,8 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 
 	override async onClose(): Promise<void> {
 		this.replay?.stop();
+		// Closing the tab in the middle of a lesson keeps what was recorded.
+		await this.recorder?.settle();
 		this.plugin.openBoards.delete(this);
 		this.commitTextEditor();
 		this.stopMobileFullscreen?.();
@@ -635,7 +658,10 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.resizeObserver?.disconnect();
 		this.resizeObserver = null;
 		this.syncActivePageMeta();
-		if (this.saver) await this.saver.flush(this.data);
+		if (this.saver) {
+			await this.saver.flush(this.data);
+			this.saver.reset();
+		}
 	}
 
 	override async onLoadFile(file: TFile): Promise<void> {
@@ -645,23 +671,30 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		}
 		this.saver?.reset();
 		await super.onLoadFile(file);
-		this.loadFailed = false;
 		this.file = file;
+		await this.readBoardFile(file);
+	}
+
+	/** Reads the file into the board, or protects it when it cannot be read. */
+	private async readBoardFile(file: TFile, retry = false): Promise<void> {
+		this.loadFailed = false;
 		try {
 			const content = await this.app.vault.read(file);
 			if (content.trim()) {
 				const parsed: unknown = JSON.parse(content);
 				if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid board document");
 				this.data = migrateDocument(parsed);
-				this.saver?.prime(content);
 			} else {
 				this.data = createEmptyDocument(this.plugin.documentDefaults());
 			}
+			// An empty file counts too: if the real board lands in it before the
+			// first save, that save has to see it is not what was opened.
+			this.saver?.prime(content);
 		} catch (e) {
 			console.error("NoteLens: error loading file", e);
 			this.loadFailed = true;
 			this.data = createEmptyDocument();
-			new Notice(tr("No se ha podido leer la pizarra. El archivo original queda protegido; vuelve a abrirlo cuando esté disponible."), 10000);
+			if (!retry) new Notice(tr("No se ha podido leer la pizarra. El archivo original queda protegido; vuelve a abrirlo cuando esté disponible."), 10000);
 		}
 		if (this.workspaceEl) {
 			this.workspaceEl.inert = this.loadFailed;
@@ -815,7 +848,9 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			play.setAttribute("aria-label", play.title);
 			last = performance.now();
 		};
-		const tick = (now: number) => {
+		// Read here, not from the frame: each window counts its frames from its own start.
+		const tick = () => {
+			const now = performance.now();
 			if (playing) {
 				progress = Math.min(total, progress + (now - last) / 1000 * perSecond * speed);
 				slider.value = String(Math.round(progress));
@@ -826,7 +861,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			const vt = this.data.viewTransform;
 			const key = `${progress}|${vt.x}|${vt.y}|${vt.scale}`;
 			if (key !== lastKey) { lastKey = key; draw(); }
-			frame = window.requestAnimationFrame(tick);
+			frame = windowOf(this.workspaceEl).requestAnimationFrame(tick);
 		};
 
 		play.addEventListener("click", () => {
@@ -839,26 +874,27 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
 			rate.setText(`${speed}×`);
 		});
+		const win = windowOf(this.workspaceEl);
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key === "Escape") { event.stopPropagation(); stop(); }
 		};
 		// Writing on the board while it replays would mix the two; the first touch ends it.
 		const onBoard = (event: PointerEvent) => {
-			if (!(event.target instanceof Node) || !bar.contains(event.target)) stop();
+			if (!bar.contains(event.target as Node | null)) stop();
 		};
 		const stop = () => {
-			window.cancelAnimationFrame(frame);
+			windowOf(this.workspaceEl).cancelAnimationFrame(frame);
 			bar.remove();
-			window.removeEventListener("keydown", onKey, { capture: true });
+			win.removeEventListener("keydown", onKey, { capture: true });
 			this.workspaceEl.removeEventListener("pointerdown", onBoard, { capture: true });
 			this.replay = null;
 			this.renderInk();
 		};
 		close.addEventListener("click", stop);
-		window.addEventListener("keydown", onKey, { capture: true });
+		win.addEventListener("keydown", onKey, { capture: true });
 		this.workspaceEl.addEventListener("pointerdown", onBoard, { capture: true });
 		this.replay = { stop };
-		frame = window.requestAnimationFrame(tick);
+		frame = windowOf(this.workspaceEl).requestAnimationFrame(tick);
 	}
 
 	/** Full rebuild of ink and objects; only for structural document changes. */
@@ -886,21 +922,89 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		if (!empty) { this.emptyHintEl?.remove(); this.emptyHintEl = null; return; }
 		if (this.emptyHintEl) return;
 		const hint = this.workspaceEl.createDiv({ cls: "notelens-empty-hint" });
-		hint.createDiv({ cls: "notelens-empty-title", text: tr("Tu pizarra está lista") });
-		const list = hint.createDiv({ cls: "notelens-empty-tips" });
-		const tips: [string, string][] = [
-			["pencil", "Escribe o dibuja con el lápiz"],
-			["type", "Pulsa T y toca donde quieras escribir con el teclado"],
-			["shapes", "Mantén el lápiz quieto al acabar un dibujo y se vuelve una forma perfecta"],
-			["sigma", "Selecciona tu letra y conviértela en texto o en fórmula"],
-			["search", "Ctrl+F encuentra también lo que escribes a mano"]
-		];
-		for (const [icon, text] of tips) {
-			const row = list.createDiv({ cls: "notelens-empty-tip" });
-			setIcon(row.createSpan({ cls: "notelens-empty-icon" }), icon);
-			row.createSpan({ text: tr(text) });
+		hint.createDiv({ cls: "notelens-empty-title", text: tr("Escribe, o empieza con una plantilla") });
+		const cards = hint.createDiv({ cls: "notelens-starters" });
+		for (const starter of STARTERS) {
+			const card = cards.createEl("button", { cls: "notelens-starter" });
+			card.setAttr("data-starter", starter.id);
+			drawStarter(card.createSpan({ cls: "notelens-starter-art" }), starter.id);
+			card.createSpan({ cls: "notelens-starter-name", text: tr(starter.label) });
+			card.addEventListener("pointerdown", (event) => this.pressStarter(event));
+			card.addEventListener("click", (event) => { event.stopPropagation(); if (this.emptyHintEl) this.applyStarter(starter.id); });
 		}
+		hint.createDiv({ cls: "notelens-empty-tip", text: Platform.isMobile
+			? tr("Mantén el lápiz quieto al acabar un dibujo y se convierte en una forma limpia.")
+			: tr("Ctrl+K abre todas las acciones. Ctrl+F busca también en lo que escribes a mano.") });
 		this.emptyHintEl = hint;
+	}
+
+	/**
+	 * The starters lie on the paper, so a press on one can also be the first
+	 * stroke of the page: if it moves, it was writing, and the board takes it
+	 * from where it began.
+	 */
+	private pressStarter(down: PointerEvent): void {
+		down.stopPropagation();
+		if (down.button !== 0 || this.currentTool === "select") return;
+		const win = windowOf(this.workspaceEl);
+		const stop = () => {
+			win.removeEventListener("pointermove", onMove, true);
+			win.removeEventListener("pointerup", stop, true);
+			win.removeEventListener("pointercancel", stop, true);
+		};
+		const onMove = (move: PointerEvent) => {
+			if (move.pointerId !== down.pointerId || Math.hypot(move.clientX - down.clientX, move.clientY - down.clientY) < 4) return;
+			stop();
+			this.emptyHintEl?.remove();
+			this.emptyHintEl = null;
+			this.onPointerDown(down);
+		};
+		win.addEventListener("pointermove", onMove, true);
+		win.addEventListener("pointerup", stop, true);
+		win.addEventListener("pointercancel", stop, true);
+	}
+
+	/** Lays a starting point on the blank page, in the middle of what is on screen. */
+	applyStarter(id: StarterId): void {
+		this.history.push();
+		const view = this.getViewportSceneBounds();
+		const built = buildStarter(id, { ink: isLightColor(this.data.backgroundColor) ? "#1f2937" : "#e8eaf0", pageId: this.data.activePageId, today: new Date() });
+		if (built.background) this.data.background = built.background;
+		const dx = Math.round(view.x + (view.w - built.w) / 2), dy = Math.round(view.y + Math.max(76 / this.data.viewTransform.scale, (view.h - built.h) / 2));
+		if (built.background === "cornell") { this.data.viewTransform.x = Math.max(76, (this.workspaceEl.clientWidth - built.w) / 2); this.data.viewTransform.y = 84; this.data.viewTransform.scale = 1; }
+		for (const item of [...built.texts, ...built.tables, ...built.shapes]) if (built.background !== "cornell") { item.x += dx; item.y += dy; }
+		this.data.texts.push(...built.texts);
+		this.data.tables.push(...built.tables);
+		this.data.shapes.push(...built.shapes);
+		this.renderAll();
+		this.updateBackground();
+		this.syncToolbar();
+		this.save();
+	}
+
+	togglePalette(): void { this.palette?.toggle(); }
+
+	/** Everything the board can do, by name. */
+	private boardCommands(): BoardCommand[] {
+		const pages = this.data.pages;
+		return [
+			...(panelHooks(this.workspaceEl).__commands ?? []),
+			...PEN_STYLES.map(nib => ({ icon: nib.icon, label: tr("Escribir con {p0}", { p0: tr(nib.label).toLowerCase() }), group: tr("Dibujar"), run: () => this.setPenStyle(nib.id) })),
+			{ icon: "search", label: tr("Buscar en la pizarra"), keys: "Ctrl+F", group: tr("Ver"), run: () => this.openSearch() },
+			{ icon: "scan", label: tr("Ver todo el contenido"), group: tr("Ver"), run: () => this.fitToContent() },
+			{ icon: "maximize-2", label: tr("Pantalla completa"), group: tr("Ver"), run: () => this.toggleFullscreen() },
+			{ icon: "eye-off", label: tr("Despejar la pantalla"), group: tr("Ver"), run: () => this.toggleFocusMode() },
+			{ icon: "map", label: tr("Mostrar u ocultar el minimapa"), group: tr("Ver"), run: () => this.toggleMiniMap() },
+			{ icon: "list-checks", label: tr("Resumen de etiquetas"), group: tr("Ver"), run: () => this.toggleTagSummary() },
+			{ icon: "history", label: tr("Reproducir la tinta"), group: tr("Ver"), run: () => this.startInkReplay() },
+			{ icon: "clipboard-copy", label: tr("Copiar la página como imagen"), group: tr("Exportar"), run: () => void this.exportImage("copy") },
+			{ icon: "box-select", label: tr("Seleccionar todo"), keys: "Ctrl+A", group: tr("Editar"), run: () => { this.setSelectionMode("rect"); this.selectAll(); } },
+			...PAPERS.map(paper => ({ icon: paper.icon, label: tr("Papel: {p0}", { p0: tr(paper.label) }), group: tr("Papel"), run: () => this.setBackground(paper.id) })),
+			{ icon: "file-plus-2", label: tr("Añadir página"), group: tr("Páginas"), run: () => this.addDocumentPage() },
+			{ icon: "copy-plus", label: tr("Duplicar esta página"), group: tr("Páginas"), run: () => this.duplicateDocumentPage(this.data.activePageId) },
+			...(pages.length > 1 ? pages.map((page, index) => ({ icon: "file", label: tr("Ir a {p0}", { p0: page.title || String(index + 1) }), group: tr("Páginas"), run: () => this.goToDocumentPage(page.id) })) : []),
+			{ icon: "settings-2", label: tr("Ajustes del plugin"), group: tr("Ver"), run: () => this.openPluginSettings() }
+		];
 	}
 
 	/** One page element by id, wherever it was drawn: under the ink or above it. */
@@ -930,6 +1034,9 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	}
 
 	private renderDomLayer(): void {
+		// Before the frames go: a document still has to hand over what was typed
+		// in it, and one that fills the board has to come back to its place.
+		this.releaseEmbeds();
 		this.domLayerEl.empty();
 		this.topLayerEl.empty();
 		this.renderBookmarkMarkers();
@@ -956,27 +1063,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		ws.setAttr("data-bg-tone", light ? "light" : "dark");
 		ws.style.backgroundColor = this.data.backgroundColor || DEFAULT_BG_COLOR;
 
-		const tone = light ? 0.2 : 0.22;
-		const line = hexToRgba(this.data.lineColor || DEFAULT_LINE_COLOR, tone);
-		const glow = light
-			? "linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0))"
-			: "linear-gradient(180deg, rgba(255, 255, 255, 0.018), rgba(255, 255, 255, 0))";
-		switch (this.data.background) {
-			case "dots":
-				ws.style.backgroundImage = `radial-gradient(${line} 1px, transparent 1.35px), ${glow}`;
-				break;
-			case "grid":
-				ws.style.backgroundImage =
-					`linear-gradient(${line} 1px, transparent 1px), linear-gradient(90deg, ${line} 1px, transparent 1px), ${glow}`;
-				break;
-			case "lines":
-			case "margin":
-				ws.style.backgroundImage = `linear-gradient(${line} 1px, transparent 1px), ${glow}`;
-				break;
-			default:
-				ws.setCssStyles({ backgroundImage: "none" });
-		}
-
+		this.paperKey = "";
 		this.updateMarginLine();
 		this.updateBackgroundPosition();
 		this.applyContrastDefaults();
@@ -1007,21 +1094,24 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	}
 
 	private updateBackgroundPosition(): void {
-		const { x, scale } = this.data.viewTransform;
-		const y = this.data.viewTransform.y - this.keyboardLift;
-		const size = GRID_CELLS[this.data.gridSize ?? "medium"] * scale;
-		if (this.data.background === "blank") {
-			this.workspaceEl.setCssStyles({ backgroundSize: "", backgroundPosition: "" });
-		} else if (this.data.background === "lines" || this.data.background === "margin") {
-			this.workspaceEl.style.backgroundSize = `100% ${size}px, 100% 100%`;
-			this.workspaceEl.style.backgroundPosition = `${x}px ${y}px, 0 0`;
-		} else if (this.data.background === "grid") {
-			this.workspaceEl.style.backgroundSize = `${size}px ${size}px, ${size}px ${size}px, 100% 100%`;
-			this.workspaceEl.style.backgroundPosition = `${x}px ${y}px, ${x}px ${y}px, 0 0`;
-		} else {
-			this.workspaceEl.style.backgroundSize = `${size}px ${size}px, 100% 100%`;
-			this.workspaceEl.style.backgroundPosition = `${x}px ${y}px, 0 0`;
+		const vt = this.data.viewTransform;
+		const line = this.data.lineColor || DEFAULT_LINE_COLOR;
+		const light = isLightColor(this.data.backgroundColor);
+		// From far away the pattern would close up into a grey veil: it fades out instead.
+		const cell = GRID_CELLS[this.data.gridSize ?? "medium"];
+		const fade = clamp((cell * vt.scale - 5) / 7, 0, 1);
+		const layers = paperLayers(this.data.background, hexToRgba(line, (light ? 0.26 : 0.24) * fade), hexToRgba(line, light ? 0.6 : 0.55), cell,
+			{ x: vt.x, y: vt.y - this.keyboardLift, scale: vt.scale });
+		const style = this.workspaceEl.style;
+		// The pictures only change with the zoom or the paper; panning just slides them.
+		const key = `${this.data.background}|${line}|${light}|${cell}|${vt.scale}`;
+		if (key !== this.paperKey) {
+			this.paperKey = key;
+			style.backgroundImage = layers.map(l => l.image).join(", ") || "none";
+			style.backgroundRepeat = layers.map(l => l.repeat).join(", ");
+			style.backgroundSize = layers.map(l => l.size).join(", ");
 		}
+		style.backgroundPosition = layers.map(l => l.position).join(", ");
 		this.updateMarginLinePosition();
 	}
 
@@ -1198,6 +1288,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		// The first finger owns the window listeners. A second touch merely joins
 		// its gesture, which stops the two fingers from starting competing drags.
 		if (this.rulerTouches.size > 1) return;
+		const win = windowOf(this.workspaceEl);
 		const onMove = (move: PointerEvent) => {
 			if (!this.rulerTouches.has(move.pointerId)) return;
 			this.rulerTouches.set(move.pointerId, { x: move.clientX, y: move.clientY });
@@ -1210,13 +1301,13 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 				return;
 			}
 			this.rulerGesture = null;
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-			window.removeEventListener("pointercancel", onUp);
+			win.removeEventListener("pointermove", onMove);
+			win.removeEventListener("pointerup", onUp);
+			win.removeEventListener("pointercancel", onUp);
 		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
-		window.addEventListener("pointercancel", onUp);
+		win.addEventListener("pointermove", onMove);
+		win.addEventListener("pointerup", onUp);
+		win.addEventListener("pointercancel", onUp);
 	}
 
 	/** Take the current ruler and touch positions as a fresh translation/rotation baseline. */
@@ -1262,6 +1353,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const centerX = rect.left + this.rulerState.x + this.rulerState.length / 2;
 		const centerY = rect.top + this.rulerState.y;
 		const pointerId = event.pointerId;
+		const win = windowOf(this.workspaceEl);
 		const onMove = (move: PointerEvent) => {
 			if (move.pointerId !== pointerId) return;
 			let angle = Math.atan2(move.clientY - centerY, move.clientX - centerX) * 180 / Math.PI;
@@ -1271,13 +1363,13 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		};
 		const onUp = (up: PointerEvent) => {
 			if (up.pointerId !== pointerId) return;
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-			window.removeEventListener("pointercancel", onUp);
+			win.removeEventListener("pointermove", onMove);
+			win.removeEventListener("pointerup", onUp);
+			win.removeEventListener("pointercancel", onUp);
 		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
-		window.addEventListener("pointercancel", onUp);
+		win.addEventListener("pointermove", onMove);
+		win.addEventListener("pointerup", onUp);
+		win.addEventListener("pointercancel", onUp);
 	}
 
 	private getDrawingSceneCoords(clientX: number, clientY: number): { x: number; y: number } {
@@ -1333,8 +1425,9 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			return;
 		}
 		const target = this.containerEl;
-		if (document.fullscreenElement) {
-			void document.exitFullscreen().catch(() => { /* already left */ });
+		const doc = target.ownerDocument;
+		if (doc.fullscreenElement) {
+			void doc.exitFullscreen().catch(() => { /* already left */ });
 		} else if (target.requestFullscreen) {
 			void target.requestFullscreen().catch(() => new Notice(tr("Obsidian no permite pantalla completa aquí.")));
 		} else {
@@ -1342,7 +1435,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		}
 	}
 
-	isFullscreen(): boolean { return !!this.stopMobileFullscreen || document.fullscreenElement === this.containerEl; }
+	isFullscreen(): boolean { return !!this.stopMobileFullscreen || this.containerEl.ownerDocument.fullscreenElement === this.containerEl; }
 
 	/** Region capture for the translator: drag a rectangle, then read everything inside it. */
 	captureBoardText(langCode: string, onProgress: (message: string) => void): Promise<string> {
@@ -1358,16 +1451,17 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			let start: { x: number; y: number } | null = null;
 			let settled = false;
 			const wsRect = () => this.workspaceEl.getBoundingClientRect();
+			const win = windowOf(this.workspaceEl);
 			const finish = (rect: { x: number; y: number; w: number; h: number } | null) => {
 				if (settled) return;
 				settled = true;
 				overlay.remove();
-				window.removeEventListener("keydown", onKey, { capture: true });
+				win.removeEventListener("keydown", onKey, { capture: true });
 				if (!rect) { resolve(""); return; }
 				this.readRegion(rect, langCode, onProgress).then(resolve, reject);
 			};
 			const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(null); } };
-			window.addEventListener("keydown", onKey, { capture: true });
+			win.addEventListener("keydown", onKey, { capture: true });
 			overlay.addEventListener("pointerdown", (e) => {
 				if (e.button !== 0) return;
 				e.preventDefault();
@@ -1531,6 +1625,8 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.recorder = createRecorderPanel(this, this.workspaceEl);
 		this.translator = createTranslatorPanel(this, this.workspaceEl);
 		this.navigator = createNavigatorPanel(this, this.workspaceEl);
+		this.review = createReviewPanel(this, this.workspaceEl);
+		this.palette = createCommandPalette(this.workspaceEl, () => this.boardCommands());
 		this.createMiniMap();
 		this.createRuler();
 		this.chromeLocale = getLocale();
@@ -1541,6 +1637,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	 * The stage and the ink canvas are kept, so the drawing itself never moves.
 	 */
 	private rebuildChrome(): void {
+		void this.recorder?.settle();
 		this.assistant?.destroy();
 		this.assistant = null;
 		for (const child of Array.from(this.workspaceEl.children)) {
@@ -1588,6 +1685,10 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.highlighterIntensity = s.highlighterOpacity;
 		this.textSize = s.textSize;
 		this.textFont = s.defaultTextFont ?? "sans";
+		this.eraserSize = s.eraserSize;
+		this.eraserMode = s.eraserMode;
+		this.eraserOnly = s.eraserOnly;
+		this.eraserReturns = s.eraserReturns;
 		this.calculatorUnit = s.calculatorDegrees ? "deg" : "rad";
 		this.updateDerivedColors();
 		this.workspaceEl.toggleClass("is-compact", s.compactUi);
@@ -1631,16 +1732,17 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 				this.applyStageTransform();
 				this.renderer.renderAll(this.pageStrokes, this.pageShapes, vt);
 			};
+			const win = windowOf(this.workspaceEl);
 			const onMove = (ev: PointerEvent) => { moved = true; centerOn(toScene(ev)); };
 			const onUp = (ev: PointerEvent) => {
-				window.removeEventListener("pointermove", onMove, { capture: true });
-				window.removeEventListener("pointerup", onUp, { capture: true });
+				win.removeEventListener("pointermove", onMove, { capture: true });
+				win.removeEventListener("pointerup", onUp, { capture: true });
 				if (moved) { this.syncToolbar(); this.save(); }
 				else { const pt = toScene(ev); this.panToScene(pt.x, pt.y); }
 			};
 			// Capture phase, because the minimap itself stops pointer events from bubbling.
-			window.addEventListener("pointermove", onMove, { capture: true });
-			window.addEventListener("pointerup", onUp, { capture: true });
+			win.addEventListener("pointermove", onMove, { capture: true });
+			win.addEventListener("pointerup", onUp, { capture: true });
 		});
 		for (const type of ["pointerdown", "pointerup", "dblclick"]) wrap.addEventListener(type, (e) => e.stopPropagation());
 		wrap.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
@@ -1781,26 +1883,55 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	// Events
 	// ------------------------------------------------------------------
 
+	/**
+	 * Listens on the window the board is in. A tab can be moved to a window of
+	 * its own and back, and each has its own events: staying on the first one
+	 * left the board in the second without pen, keyboard or resizing.
+	 */
+	private bindWindow(win: HostWindow): void {
+		const on = this.windowBinding;
+		on.release();
+		this.pointerHeld = false;
+		const doc = win.document;
+		const lift = (e: PointerEvent) => { this.touchesDown.delete(e.pointerId); this.pointerHeld = false; };
+		// The object under the fingers may keep their moves to itself; a pinch
+		// in progress reads them on the way down, before anything can stop them.
+		on.onWindow(win, "pointermove", (e) => {
+			if (!this.pinchStart || !this.pointers.has(e.pointerId)) return;
+			this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+			this.updatePinch();
+		}, { capture: true });
+		on.onWindow(win, "pointerup", lift, { capture: true });
+		on.onWindow(win, "pointercancel", lift, { capture: true });
+		on.onWindow(win, "pointermove", (e) => this.onPointerMove(e));
+		on.onWindow(win, "pointerup", (e) => this.onPointerUp(e));
+		on.onWindow(win, "pointercancel", (e) => this.onPointerUp(e));
+		on.onWindow(win, "keydown", (e) => this.onKeyDown(e));
+		on.onWindow(win, "paste", (e) => void this.onPaste(e));
+
+		const flush = () => {
+			this.syncActivePageMeta();
+			void this.saver?.flush(this.data);
+		};
+		on.onDocument(doc, "visibilitychange", () => { if (doc.visibilityState === "hidden") flush(); });
+		on.onWindow(win, "pagehide", flush);
+		on.onDocument(doc, "fullscreenchange", () => {
+			this.workspaceEl.toggleClass("is-fullscreen", this.isFullscreen());
+			this.handleResize();
+			this.syncToolbar();
+		});
+
+		this.resizeObserver?.disconnect();
+		this.resizeObserver = new win.ResizeObserver(() => this.handleResize());
+		this.resizeObserver.observe(this.workspaceEl);
+	}
+
 	private setupEvents(): void {
 		this.registerDomEvent(this.workspaceEl, "pointerdown", (e) => this.onPointerDown(e));
 		// Any panel or box with a field in it: the keyboard must not leave the board a black strip.
 		if (Platform.isMobile) this.register(keepAboveKeyboard(this.workspaceEl));
 		this.registerDomEvent(this.workspaceEl, "pointerdown", () => this.hideTextPlacementHint(), { capture: true });
 		this.registerDomEvent(this.workspaceEl, "pointerdown", (e) => this.pinchOverObjects(e), { capture: true });
-		const lift = (e: PointerEvent) => { this.touchesDown.delete(e.pointerId); };
-		// The object under the fingers may keep their moves to itself; a pinch
-		// in progress reads them on the way down, before anything can stop them.
-		this.registerDomEvent(window, "pointermove", (e) => {
-			if (!this.pinchStart || !this.pointers.has(e.pointerId)) return;
-			this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-			this.updatePinch();
-		}, { capture: true });
-		this.registerDomEvent(window, "pointerup", lift, { capture: true });
-		this.registerDomEvent(window, "pointercancel", lift, { capture: true });
-		this.registerDomEvent(window, "pointermove", (e) => this.onPointerMove(e));
-		this.registerDomEvent(window, "pointerup", (e) => this.onPointerUp(e));
-		this.registerDomEvent(window, "pointercancel", (e) => this.onPointerUp(e));
-
 		// A touch that lands on the board belongs to the board. Obsidian reads
 		// swipes across the app to open its sidebars and its own menus, and one
 		// of those starting inside a stroke means the drawing is interrupted by
@@ -1838,8 +1969,6 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.showCanvasMenu(e);
 		});
 
-		this.registerDomEvent(window, "keydown", (e) => this.onKeyDown(e));
-		this.registerDomEvent(window, "paste", (e) => void this.onPaste(e));
 		// Saying we will take the files is what makes the drop happen at all: a
 		// dragover left alone means "not here" and the browser refuses it.
 		this.registerDomEvent(this.workspaceEl, "dragover", (e) => {
@@ -1861,8 +1990,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		// A stylus lifted out of range sends no more moves, only this: without it
 		// the drawn nib would stay behind on the page after the hand has gone.
 		this.registerDomEvent(this.workspaceEl, "pointerout", (e) => {
-			const to = e.relatedTarget;
-			if (e.pointerType === "pen" && !(to instanceof Node && this.workspaceEl.contains(to))) this.hideInkCursor();
+			if (e.pointerType === "pen" && !this.workspaceEl.contains(e.relatedTarget as Node | null)) this.hideInkCursor();
 		});
 	}
 
@@ -2119,6 +2247,11 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.openSearch();
 			return;
 		}
+		if ((e.ctrlKey || e.metaKey) && key === "k") {
+			e.preventDefault();
+			this.togglePalette();
+			return;
+		}
 		if ((e.ctrlKey || e.metaKey) && (key === "c" || key === "x")) {
 			if (this.hasSelection()) {
 				e.preventDefault();
@@ -2323,7 +2456,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		// here is on the page (docks and editors stop propagation), so end
 		// whatever is being typed: a text box or a table cell.
 		const wasEditing = !!this.activeTextEditor;
-		const active = document.activeElement as HTMLElement | null;
+		const active = this.workspaceEl.ownerDocument.activeElement as HTMLElement | null;
 		if (active && active !== e.target && this.workspaceEl.contains(active)
 			&& (active.isContentEditable || active.tagName === "TEXTAREA" || active.tagName === "INPUT")) {
 			active.blur();
@@ -2364,6 +2497,8 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.eraserCursorEl?.addClass("is-active");
 			this.erasedAny = false;
 			this.eraseHistoryPushed = false;
+			this.lastErasePoint = null;
+			this.showEraseGhost(null);
 			this.eraseAt(pt.x, pt.y);
 			return;
 		}
@@ -2598,11 +2733,14 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.eraserCursorEl?.removeClass("is-active");
 			// Nothing hovers on a touch screen, so the rubber leaves with the
 			// finger instead of sitting where it was last seen.
+			this.lastErasePoint = null;
+			const erased = this.erasedAny, fromTip = this.tipErasing;
 			if (this.tipErasing || e.pointerType === "touch") {
 				this.tipErasing = false;
 				this.hideEraserCursor();
 			}
-			if (this.erasedAny) this.save();
+			if (erased) this.save();
+			if (erased && !fromTip && this.eraserReturns && this.currentTool === "eraser") this.setTool(this.toolBeforeEraser);
 		}
 	}
 
@@ -2728,8 +2866,8 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.touchesDown.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (this.touchesDown.size !== 2) return;
 		// The ruler and the protractor turn under two fingers: they keep them.
-		if (e.target instanceof Element && e.target.closest(".notelens-smart-ruler")) return;
-		if (this.rulerEl && [...this.touchesDown.values()].some(at => this.rulerEl?.contains(document.elementFromPoint(at.x, at.y)))) return;
+		if ((e.target as Element | null)?.closest?.(".notelens-smart-ruler")) return;
+		if (this.rulerEl && [...this.touchesDown.values()].some(at => this.rulerEl?.contains(this.rulerEl.ownerDocument.elementFromPoint(at.x, at.y)))) return;
 		e.stopPropagation();
 		e.preventDefault();
 		const fingers = new Map(this.touchesDown);
@@ -2806,53 +2944,90 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.syncToolbar();
 	}
 
+	/** Rubs out from where the rubber was to where it is, so a fast sweep skips nothing. */
 	private eraseAt(x: number, y: number): void {
-		const slop = this.eraserSize / this.data.viewTransform.scale;
-		if (this.eraserMode === "partial") {
-			this.erasePartialAt(x, y, slop);
-			return;
+		const radius = this.eraserSize / this.data.viewTransform.scale;
+		const from = this.lastErasePoint ?? { x, y };
+		this.lastErasePoint = { x, y };
+		const steps = Math.min(60, Math.max(1, Math.ceil(Math.hypot(x - from.x, y - from.y) / Math.max(1, radius * 0.7))));
+		let changed = false;
+		for (let i = 1; i <= steps; i++) {
+			const px = from.x + (x - from.x) * i / steps, py = from.y + (y - from.y) * i / steps;
+			if (this.rubAt(px, py, radius)) changed = true;
 		}
-		const strokes = this.pageStrokes;
-		const shapes = this.pageShapes;
-		const idx = hitTestStrokes(strokes, x, y, slop);
-		const shape = idx < 0 ? shapes.find(item => this.pointHitsShape(item, x, y, slop)) : undefined;
-		if (idx < 0 && !shape) return;
+		if (changed) this.renderer.renderAll(this.pageStrokes, this.pageShapes, this.data.viewTransform);
+	}
+
+	private canErase(stroke: Stroke): boolean {
+		return this.eraserOnly === "all" || stroke.type === "highlighter";
+	}
+
+	private noteErasure(): void {
 		if (!this.eraseHistoryPushed) {
 			this.history.push();
 			this.eraseHistoryPushed = true;
 		}
-		if (idx >= 0) this.data.strokes.remove(strokes[idx]);
-		else if (shape) this.data.shapes.remove(shape);
 		this.erasedAny = true;
-		this.renderer.renderAll(this.pageStrokes, this.pageShapes, this.data.viewTransform);
 	}
 
 	/**
-	 * Partial eraser: every stroke under the eraser loses exactly the part the
-	 * circle covers, split where the circle crosses it, and the remaining pieces
-	 * live on as separate strokes. A straight line drawn with Shift has only two
-	 * points, so dropping touched points used to delete it whole.
+	 * One dab of the rubber. The precise one takes from every stroke the part the
+	 * circle covers and leaves the pieces as strokes of their own; the other takes
+	 * each stroke it touches whole. A shape has no pieces to keep, so touching its
+	 * line removes it; the empty inside of a frame is not the frame.
 	 */
-	private erasePartialAt(x: number, y: number, radius: number): void {
-		const next: Stroke[] = [];
+	private rubAt(x: number, y: number, radius: number): boolean {
 		let changed = false;
+		const next: Stroke[] = [];
 		for (const stroke of this.pageStrokes) {
+			if (!this.canErase(stroke) || !this.renderer.nearStroke(stroke, x, y, radius)) { next.push(stroke); continue; }
+			if (this.eraserMode === "stroke") {
+				if (hitTestStrokes([stroke], x, y, radius) < 0) next.push(stroke);
+				else changed = true;
+				continue;
+			}
 			const pieces = cutStrokeAround(stroke.points, x, y, radius + stroke.width / 2);
 			if (!pieces) { next.push(stroke); continue; }
 			changed = true;
 			for (const points of pieces) next.push({ ...stroke, id: genId("stroke"), points });
 		}
-		// A shape has no pieces to keep: touching it removes it, as in OneNote.
-		const shape = this.pageShapes.find(item => this.pointHitsShape(item, x, y, radius));
-		if (!changed && !shape) return;
-		if (!this.eraseHistoryPushed) {
-			this.history.push();
-			this.eraseHistoryPushed = true;
-		}
+		const shape = this.eraserOnly === "all" ? this.pageShapes.find(item => shapeHit(item, x, y, radius)) : undefined;
+		if (!changed && !shape) return false;
+		this.noteErasure();
 		if (changed) this.data.strokes = [...this.data.strokes.filter(stroke => !this.belongsToActivePage(stroke)), ...next];
 		if (shape) this.data.shapes.remove(shape);
-		this.erasedAny = true;
-		this.renderer.renderAll(this.pageStrokes, this.pageShapes, this.data.viewTransform);
+		return true;
+	}
+
+	/** Before touching: the stroke that would go turns pale, so there are no surprises. */
+	private showEraseGhost(at: { x: number; y: number } | null): void {
+		const radius = this.eraserSize / this.data.viewTransform.scale;
+		const strokes = at && this.eraserMode === "stroke" ? this.pageStrokes.filter(stroke => this.canErase(stroke) && this.renderer.nearStroke(stroke, at.x, at.y, radius)) : [];
+		const index = at ? hitTestStrokes(strokes, at.x, at.y, radius) : -1;
+		const id = index < 0 ? "" : strokes[index].id;
+		if ((this.eraseGhostEl?.getAttribute("data-stroke") ?? "") === id) return;
+		this.eraseGhostEl?.remove();
+		this.eraseGhostEl = null;
+		if (index < 0) return;
+		const stroke = strokes[index];
+		const svg = createSvg("svg", { cls: ["onenote-lasso", "notelens-erase-ghost"], attr: { "data-stroke": id } });
+		const points = stroke.points.length > 1 ? stroke.points : [stroke.points[0], stroke.points[0]];
+		svg.createSvg("polyline", { attr: { points: points.map(p => `${p.x},${p.y}`).join(" "), "stroke-width": stroke.width * 1.5 + 2, stroke: this.data.backgroundColor } });
+		this.topLayerEl.appendChild(svg);
+		this.eraseGhostEl = svg;
+	}
+
+	/** Wipes the ink of the page, or only its highlighting; the texts, tables and files stay. */
+	eraseAllInk(): void {
+		const gone = this.pageStrokes.filter(stroke => this.canErase(stroke));
+		if (!gone.length) { new Notice(tr(this.eraserOnly === "all" ? "No hay tinta en esta página." : "No hay subrayado en esta página.")); return; }
+		this.history.push();
+		const ids = new Set(gone.map(stroke => stroke.id));
+		this.data.strokes = this.data.strokes.filter(stroke => !ids.has(stroke.id));
+		this.clearSelection();
+		this.renderInk();
+		this.save();
+		new Notice(tr("Página limpia. Ctrl+Z devuelve la tinta."));
 	}
 
 	private pointHitsShape(shape: Shape, x: number, y: number, slop: number): boolean {
@@ -3079,17 +3254,17 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		// rotation handle, so both flip underneath the frame.
 		const vt = this.data.viewTransform;
 		const screenTop = vt.y + (b.y - pad) * vt.scale;
-		if (screenTop < 170) box.addClass("is-below");
+		if (screenTop < (this.workspaceEl.clientWidth > 700 ? 116 : 70)) box.addClass("is-below");
 		const resize = box.createDiv({ cls: "notelens-selection-resize" });
 		resize.title = tr("Redimensionar selección");
 		// Compact action bar above the frame: duplicate and delete, nothing else in the way.
 		const bar = box.createDiv({ cls: "notelens-selection-bar" });
 		bar.addEventListener("pointerdown", (event) => { event.stopPropagation(); event.preventDefault(); });
-		const action = (icon: string, title: string, run: () => void) => {
+		const action = (icon: string, title: string, run: (event: MouseEvent) => void) => {
 			const button = bar.createEl("button", { cls: "notelens-selection-action" });
 			setIcon(button, icon);
 			button.title = tr(title);
-			button.addEventListener("click", (event) => { event.stopPropagation(); run(); });
+			button.addEventListener("click", (event) => { event.stopPropagation(); run(event); });
 		};
 		if ([...this.selStrokes].length && this.pageStrokes.some(s => this.selStrokes.has(s.id) && s.type !== "highlighter")) {
 			action("sigma", "Convertir la tinta en fórmula (LaTeX)", () => this.convertSelectedInkToMath());
@@ -3099,6 +3274,8 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			const covered = this.pageTexts.filter(t => this.selTexts.has(t.id)).every(t => t.cover);
 			action(covered ? "eye" : "eye-off", covered ? "Destapar" : "Tapar para repasar", () => this.toggleStudyCover());
 		}
+		action("layout-dashboard", "Alinear, repartir y ordenar", (event) => this.showArrangeMenu(event));
+		action("image-down", "Copiar o guardar como imagen", (event) => this.showImageMenu(event));
 		action("copy", "Duplicar (Ctrl+D)", () => this.duplicateSelection());
 		action("rotate-ccw", "Girar 90° a la izquierda", () => this.rotateSelectionBy(-90));
 		action("rotate-cw", "Girar 90° a la derecha", () => this.rotateSelectionBy(90));
@@ -3109,6 +3286,170 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		rotate.title = tr("Girar la selección (Shift: pasos de 15°)");
 		rotate.addEventListener("pointerdown", (event) => this.startSelectionRotate(event));
 		this.selectionBoxEl = box;
+		// The bar ends at the frame's right corner; near the left edge of the board it would start outside it.
+		const spill = this.workspaceEl.getBoundingClientRect().left + 8 - bar.getBoundingClientRect().left;
+		if (spill > 0) bar.style.setProperty("--shift", `${spill / vt.scale}px`);
+	}
+
+	/** The selection as separate things to line up. Strokes that touch are one drawing, not many. */
+	private selectionPieces(): { box: Box; move: (dx: number, dy: number) => void }[] {
+		const pieces: { box: Box; move: (dx: number, dy: number) => void }[] = [];
+		const inks = this.pageStrokes.filter(s => this.selStrokes.has(s.id) && s.points.length).map(s => {
+			const xs = s.points.map(p => p.x), ys = s.points.map(p => p.y);
+			const x = Math.min(...xs), y = Math.min(...ys);
+			return { list: [s], x, y, r: Math.max(...xs), b: Math.max(...ys) };
+		});
+		const near = 26;
+		for (let merged = true; merged;) {
+			merged = false;
+			for (let i = 0; i < inks.length && !merged; i++) for (let j = i + 1; j < inks.length; j++) {
+				const a = inks[i], b = inks[j];
+				if (a.x - near > b.r || b.x - near > a.r || a.y - near > b.b || b.y - near > a.b) continue;
+				inks[i] = { list: [...a.list, ...b.list], x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), r: Math.max(a.r, b.r), b: Math.max(a.b, b.b) };
+				inks.splice(j, 1);
+				merged = true;
+				break;
+			}
+		}
+		for (const ink of inks) pieces.push({
+			box: { id: ink.list[0].id, x: ink.x, y: ink.y, w: ink.r - ink.x, h: ink.b - ink.y },
+			move: (dx, dy) => { for (const s of ink.list) for (const p of s.points) { p.x += dx; p.y += dy; } }
+		});
+		for (const shape of this.pageShapes) {
+			if (!this.selShapes.has(shape.id)) continue;
+			const corners = this.shapeCorners(shape), xs = corners.map(c => c.x), ys = corners.map(c => c.y);
+			const x = Math.min(...xs), y = Math.min(...ys);
+			pieces.push({ box: { id: shape.id, x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }, move: (dx, dy) => { shape.x += dx; shape.y += dy; } });
+		}
+		const objects = [
+			...this.pageBadges.filter(o => this.selBadges.has(o.id)), ...this.pageTexts.filter(o => this.selTexts.has(o.id)),
+			...this.pageTables.filter(o => this.selTables.has(o.id)), ...this.pageEmbeds.filter(o => this.selEmbeds.has(o.id))
+		];
+		for (const object of objects) {
+			const rect = this.elementSceneRect(object.id);
+			if (rect) pieces.push({ box: { id: object.id, x: rect.x, y: rect.y, w: rect.w, h: rect.h }, move: (dx, dy) => { object.x += dx; object.y += dy; } });
+		}
+		return pieces;
+	}
+
+	arrangeSelection(how: Arrangement): void {
+		const pieces = this.selectionPieces();
+		const moves = arrange(pieces.map(p => p.box), how).filter(m => Math.abs(m.dx) > 0.01 || Math.abs(m.dy) > 0.01);
+		if (!moves.length) return;
+		this.history.push();
+		for (const move of moves) pieces.find(p => p.box.id === move.id)?.move(move.dx, move.dy);
+		this.renderAll();
+		this.renderSelectionBox();
+		this.save();
+	}
+
+	/** In front of, or behind, the others of its kind: ink stays above objects, as on the page. */
+	orderSelection(front: boolean): void {
+		if (!this.hasSelection()) return;
+		this.history.push();
+		const reorder = <T extends { id: string }>(list: T[], chosen: Set<string>): T[] => {
+			const picked = list.filter(o => chosen.has(o.id)), rest = list.filter(o => !chosen.has(o.id));
+			return front ? [...rest, ...picked] : [...picked, ...rest];
+		};
+		this.data.strokes = reorder(this.data.strokes, this.selStrokes);
+		this.data.shapes = reorder(this.data.shapes, this.selShapes);
+		this.data.badges = reorder(this.data.badges, this.selBadges);
+		this.data.texts = reorder(this.data.texts, this.selTexts);
+		this.data.tables = reorder(this.data.tables, this.selTables);
+		this.data.embeds = reorder(this.data.embeds, this.selEmbeds);
+		this.renderAll();
+		this.renderSelectionBox();
+		this.save();
+	}
+
+	private showArrangeMenu(event: MouseEvent): void {
+		const menu = new Menu();
+		const many = this.selectionPieces().length;
+		const add = (title: string, icon: string, how: Arrangement, needs = 2) =>
+			menu.addItem(item => item.setTitle(tr(title)).setIcon(icon).setDisabled(many < needs).onClick(() => this.arrangeSelection(how)));
+		add("Alinear a la izquierda", "align-start-vertical", "left");
+		add("Centrar en columna", "align-center-vertical", "center");
+		add("Alinear a la derecha", "align-end-vertical", "right");
+		menu.addSeparator();
+		add("Alinear arriba", "align-start-horizontal", "top");
+		add("Centrar en fila", "align-center-horizontal", "middle");
+		add("Alinear abajo", "align-end-horizontal", "bottom");
+		menu.addSeparator();
+		add("Repartir a lo ancho", "align-horizontal-space-between", "spread-x", 3);
+		add("Repartir a lo alto", "align-vertical-space-between", "spread-y", 3);
+		menu.addSeparator();
+		menu.addItem(item => item.setTitle(tr("Traer al frente")).setIcon("bring-to-front").onClick(() => this.orderSelection(true)));
+		menu.addItem(item => item.setTitle(tr("Enviar al fondo")).setIcon("send-to-back").onClick(() => this.orderSelection(false)));
+		menu.showAtMouseEvent(event);
+	}
+
+	private showImageMenu(event: MouseEvent): void {
+		const menu = new Menu();
+		menu.addItem(item => item.setTitle(tr("Copiar como imagen")).setIcon("clipboard-copy").onClick(() => void this.exportImage("copy", true)));
+		menu.addItem(item => item.setTitle(tr("Guardar como PNG en la bóveda")).setIcon("image-down").onClick(() => void this.exportImage("save", true)));
+		menu.showAtMouseEvent(event);
+	}
+
+	/** The page, or only what is selected, as a picture: to the clipboard or to the vault. */
+	async exportImage(to: "copy" | "save", onlySelection = false): Promise<void> {
+		this.commitTextEditor();
+		const chosen = onlySelection && this.hasSelection();
+		const bounds = chosen ? this.selectionBounds() : null;
+		const doc = this.activePageDocument();
+		if (!chosen && !doc.strokes.length && !doc.shapes.length && !doc.texts.length && !doc.tables.length && !doc.embeds.length && !doc.badges.length) {
+			new Notice(tr("La página está vacía: no hay nada que exportar."));
+			return;
+		}
+		try {
+			// Measured on the board: an object that grew with its content is taller than its data says.
+			const inside = bounds ?? getCanvasContentBounds(doc, this.getViewportSceneBounds());
+			let { x, y } = inside, right = inside.x + inside.w, bottom = inside.y + inside.h;
+			const objects = [...this.pageEmbeds, ...this.pageTables, ...this.pageTexts, ...this.pageBadges].filter(o =>
+				!chosen || this.selEmbeds.has(o.id) || this.selTables.has(o.id) || this.selTexts.has(o.id) || this.selBadges.has(o.id));
+			for (const object of objects) {
+				const rect = this.elementSceneRect(object.id);
+				if (rect) { x = Math.min(x, rect.x); y = Math.min(y, rect.y); right = Math.max(right, rect.x + rect.w); bottom = Math.max(bottom, rect.y + rect.h); }
+			}
+			const pad = 24;
+			const corner = this.workspaceEl.getBoundingClientRect(), vt = this.data.viewTransform;
+			const elements = objects.map(o => this.pageElement(o.id)).filter((el): el is HTMLElement => !!el);
+			const frame = this.selectionBoxEl;
+			for (const el of elements) el.removeClass("notelens-selected");
+			const blob = await captureScene({
+				area: { x: x - pad, y: y - pad, w: right - x + pad * 2, h: bottom - y + pad * 2 },
+				paper: this.data.backgroundColor || DEFAULT_BG_COLOR,
+				strokes: this.pageStrokes.filter(s => !chosen || this.selStrokes.has(s.id)),
+				shapes: this.pageShapes.filter(s => !chosen || this.selShapes.has(s.id)),
+				below: elements.filter(el => this.domLayerEl.contains(el)),
+				above: elements.filter(el => this.topLayerEl.contains(el)),
+				origin: { left: corner.left, top: corner.top, x: vt.x, y: vt.y - this.keyboardLift, scale: vt.scale }
+			});
+			if (frame) this.renderSelectionBox();
+			if (!blob) throw new Error("no image");
+			if (to === "copy") {
+				const win = windowOf(this.workspaceEl);
+				await win.navigator.clipboard.write([new win.ClipboardItem({ "image/png": blob })]);
+				new Notice(tr("Imagen copiada. Pégala donde quieras."));
+				return;
+			}
+			const name = `${(this.file?.basename ?? "NoteLens").replace(/[\\/:*?"<>|#^[\]]/g, "-")} ${localStamp()}.png`;
+			const saved = await this.app.vault.createBinary(await this.attachmentPath(name), await blob.arrayBuffer());
+			new Notice(tr("Imagen guardada: {p0}", { p0: saved.path }));
+		} catch (error) {
+			console.error("NoteLens: could not export the image", error);
+			new Notice(to === "copy" ? tr("No se pudo copiar la imagen. Prueba a guardarla en la bóveda.") : tr("No se pudo guardar la imagen."));
+		}
+	}
+
+	/** Where the vault keeps attachments, with its folder made if it was missing. */
+	private async attachmentPath(name: string): Promise<string> {
+		let path = name;
+		try {
+			path = await this.app.fileManager.getAvailablePathForAttachment(name, this.file?.path ?? "");
+		} catch { /* use vault root when no attachment folder is configured */ }
+		const parent = path.split("/").slice(0, -1).join("/");
+		if (parent && !this.app.vault.getFolderByPath(parent)) await this.app.vault.createFolder(parent).catch(() => { /* folder already exists */ });
+		return path;
 	}
 
 	private clearSelection(rerender = true): void {
@@ -3125,6 +3466,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.history.push();
 		let last = this.getSceneCoords(e.clientX, e.clientY);
 
+		const win = windowOf(this.workspaceEl);
 		const onMove = (ev: PointerEvent) => {
 			const cur = this.getSceneCoords(ev.clientX, ev.clientY);
 			const dx = cur.x - last.x;
@@ -3134,14 +3476,14 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.save();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-			window.removeEventListener("pointercancel", onUp);
+			win.removeEventListener("pointermove", onMove);
+			win.removeEventListener("pointerup", onUp);
+			win.removeEventListener("pointercancel", onUp);
 			this.save();
 		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
-		window.addEventListener("pointercancel", onUp);
+		win.addEventListener("pointermove", onMove);
+		win.addEventListener("pointerup", onUp);
+		win.addEventListener("pointercancel", onUp);
 	}
 
 	/** Free rotation: the pointer's angle around the selection centre drives the turn. */
@@ -3165,6 +3507,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			badge.style.top = `${bounds.y - 44}px`;
 		};
 		showBadge(0);
+		const win = windowOf(this.workspaceEl);
 		const onMove = (ev: PointerEvent) => {
 			let target = angleAt(ev) - startAngle;
 			if (ev.shiftKey) target = Math.round(target / 15) * 15;
@@ -3175,15 +3518,15 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			showBadge(applied);
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove, true);
-			window.removeEventListener("pointerup", onUp, true);
+			win.removeEventListener("pointermove", onMove, true);
+			win.removeEventListener("pointerup", onUp, true);
 			badge.remove();
 			this.renderAll();
 			this.renderSelectionBox();
 			this.save();
 		};
-		window.addEventListener("pointermove", onMove, true);
-		window.addEventListener("pointerup", onUp, true);
+		win.addEventListener("pointermove", onMove, true);
+		win.addEventListener("pointerup", onUp, true);
 	}
 
 	/**
@@ -3303,6 +3646,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const snapshot = this.captureSelectionResizeSnapshot(bounds);
 		const baseW = Math.max(bounds.w, 12);
 		const baseH = Math.max(bounds.h, 12);
+		const win = windowOf(this.workspaceEl);
 		const onMove = (move: PointerEvent) => {
 			const point = this.getSceneCoords(move.clientX, move.clientY);
 			const sx = Math.max(0.08, (point.x - bounds.x) / baseW);
@@ -3311,16 +3655,16 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.save();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-			window.removeEventListener("pointercancel", onUp);
+			win.removeEventListener("pointermove", onMove);
+			win.removeEventListener("pointerup", onUp);
+			win.removeEventListener("pointercancel", onUp);
 			this.renderAll();
 			this.renderSelectionBox();
 			this.save();
 		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
-		window.addEventListener("pointercancel", onUp);
+		win.addEventListener("pointermove", onMove);
+		win.addEventListener("pointerup", onUp);
+		win.addEventListener("pointercancel", onUp);
 	}
 
 	private captureSelectionResizeSnapshot(bounds: { x: number; y: number; w: number; h: number }): SelectionResizeSnapshot {
@@ -3590,7 +3934,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const p = this.lastPointerClient;
 		const r = this.workspaceEl.getBoundingClientRect();
 		if (p && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) {
-			const el = document.elementFromPoint(p.x, p.y) as HTMLElement | null;
+			const el = this.workspaceEl.ownerDocument.elementFromPoint(p.x, p.y) as HTMLElement | null;
 			if (el && (this.workspaceEl.contains(el)) && !el.closest(".onenote-ribbon-dock, .notelens-insert-dock, .notelens-document-dock, .onenote-quick-tags, .notelens-pen-panel, .notelens-calculator, .notelens-translator, .notelens-recorder, .notelens-navigator, .notelens-shortcuts, .notelens-tag-summary, .notelens-minimap, .notelens-settings-panel, .notelens-bookmarks-dock, .notelens-pages-dock")) {
 				const s = this.getSceneCoords(p.x, p.y);
 				return { x: s.x - w / 2, y: s.y - h / 2 };
@@ -3729,6 +4073,8 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 
 	setTool(tool: ToolId): void {
 		const previousTool = this.currentTool;
+		if (tool === "eraser" && previousTool !== "eraser") this.toolBeforeEraser = previousTool === "highlighter" ? "highlighter" : "pen";
+		if (tool !== "eraser") this.showEraseGhost(null);
 		this.currentTool = tool;
 		this.activeBadgeTag = null;
 		this.syncToolCursor();
@@ -3764,8 +4110,45 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		if (this.currentTool !== "pen" && this.currentTool !== "highlighter") this.hideInkCursor();
 	}
 
+	/** The inks laid out on the tray. The first of the pens is null: the one that follows the paper. */
+	getTrayInks(): (string | null)[] {
+		return this.currentTool === "highlighter" ? this.plugin.settings.trayHighlights : [null, ...this.plugin.settings.trayInks];
+	}
+
+	useTrayInk(index: number): void {
+		const hex = this.getTrayInks()[index];
+		if (this.currentTool === "highlighter") { if (hex) this.setHighlighterColor(hex); return; }
+		if (this.currentTool === "text") {
+			if (hex) this.setTextColor(hex);
+			else { this.textColorChosen = false; this.applyContrastDefaults(); }
+			return;
+		}
+		if (!["pen", "shape"].includes(this.currentTool)) this.setTool("pen");
+		if (hex) { this.trayInkSlot = index; this.setPenColor(hex); return; }
+		this.penColorChosen = false;
+		this.applyContrastDefaults();
+	}
+
+	/** Which tray ink is in the pen, or -1 when it is one that is not on the tray. */
+	activeTrayInk(): number {
+		const same = (a: string | null, b: string) => a?.toLowerCase() === b.toLowerCase();
+		if (this.currentTool === "highlighter") return this.getTrayInks().findIndex(hex => same(hex, this.highlighterColorHex));
+		if (this.currentTool === "text") return this.textColorChosen ? this.getTrayInks().findIndex(hex => same(hex, this.textColor)) : 0;
+		return this.penColorChosen ? this.getTrayInks().findIndex(hex => same(hex, this.penColorHex)) : 0;
+	}
+
+	/** A colour chosen in the panel takes the place on the tray of the last one used, so it stays at hand. */
+	private keepInkAtHand(hex: string, marker: boolean): void {
+		const inks = marker ? this.plugin.settings.trayHighlights : this.plugin.settings.trayInks;
+		if (inks.some(ink => ink.toLowerCase() === hex.toLowerCase())) return;
+		const slot = marker ? inks.length - 1 : clamp(this.trayInkSlot - 1, 0, inks.length - 1);
+		inks[slot] = hex.toLowerCase();
+		void this.plugin.saveSettings();
+	}
+
 	setPenColor(hex: string): void {
 		this.penColorChosen = true;
+		this.keepInkAtHand(hex, false);
 		this.penColorHex = hex;
 		this.updateDerivedColors();
 		// Recent colors (most recent first, unique, max 6)
@@ -3778,6 +4161,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 
 	setHighlighterColor(hex: string): void {
 		this.highlighterColorHex = hex;
+		this.keepInkAtHand(hex, true);
 		this.updateDerivedColors();
 		this.recentColors = [hex, ...this.recentColors.filter(c => c.toLowerCase() !== hex.toLowerCase())].slice(0, 6);
 		this.applyToSelectedStrokes(s => { if (s.type === "highlighter") s.color = this.derivedColorFor("highlighter"); });
@@ -3803,6 +4187,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.applyToSelectedStrokes(s => { if (s.type === "pen") s.width = this.strokeWidth; });
 			if (this.currentTool === "shape") this.applyToSelectedShapes(shape => { shape.width = this.strokeWidth; });
 		}
+		this.rememberTools();
 		this.syncToolbar();
 	}
 
@@ -3813,18 +4198,37 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.strokeIntensity = clamp(v, 0.05, 1);
 		}
 		this.updateDerivedColors();
+		this.rememberTools();
 		this.applyToSelectedStrokes(s => { s.color = setColorAlpha(s.color, this.intensityAlphaFor(s.type)); });
 		this.syncToolbar();
 	}
 
+	/** The tools are picked up again as they were left: size, nib and rubber. */
+	private rememberTools(): void {
+		const s = this.plugin.settings;
+		Object.assign(s, {
+			penWidth: this.strokeWidth, highlighterWidth: this.highlighterWidth, highlighterOpacity: this.highlighterIntensity,
+			textSize: this.textSize, defaultTextFont: this.textFont,
+			eraserSize: this.eraserSize, eraserMode: this.eraserMode, eraserOnly: this.eraserOnly, eraserReturns: this.eraserReturns
+		});
+		const win = windowOf(this.workspaceEl);
+		if (this.rememberTimer !== null) win.clearTimeout(this.rememberTimer);
+		this.rememberTimer = win.setTimeout(() => { this.rememberTimer = null; void this.plugin.saveSettings(); }, 500);
+	}
+
+	setEraserOnly(only: "all" | "highlighter"): void { this.eraserOnly = only; this.rememberTools(); this.syncToolbar(); }
+	setEraserReturns(on: boolean): void { this.eraserReturns = on; this.rememberTools(); this.syncToolbar(); }
+
 	setEraserSize(v: number): void {
-		this.eraserSize = clamp(v, 2, 60);
+		this.eraserSize = Math.round(clamp(v, 4, 48));
+		this.rememberTools();
 		this.syncEraserCursorSize();
 		this.syncToolbar();
 	}
 
 	setEraserMode(mode: EraserMode): void {
 		this.eraserMode = mode;
+		this.rememberTools();
 		this.syncEraserCursorSize();
 		this.syncToolbar();
 	}
@@ -3847,7 +4251,8 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	}
 
 	setTextSize(v: number): void {
-		this.textSize = clamp(v, 8, 96);
+		this.textSize = clamp(v, 10, 72);
+		this.rememberTools();
 		this.applyToSelectedTexts(t => { t.fontSize = this.textSize; });
 		this.syncToolbar();
 	}
@@ -3861,6 +4266,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 
 	setTextFont(font: CanvasFont): void {
 		this.textFont = font;
+		this.rememberTools();
 		this.applyToSelectedTexts(t => { t.fontFamily = font; });
 		this.syncToolbar();
 	}
@@ -3995,7 +4401,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.lastOpenedPanel = keep;
 		if (this.workspaceEl.getBoundingClientRect().width > 700) return;
 		if (keep !== "calculator" && this.calculator?.isOpen()) this.calculator.toggle();
-		if (keep !== "recorder" && this.recorder?.isOpen()) this.recorder.toggle();
+		if (keep !== "recorder" && this.recorder?.isOpen() && !this.recorder.isLive()) this.recorder.toggle();
 		if (keep !== "translator" && this.translator?.isOpen()) this.translator.toggle();
 		if (keep !== "navigator" && this.navigator?.isOpen()) this.navigator.toggle();
 	}
@@ -4012,9 +4418,9 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	isTranslatorOpen(): boolean { return this.translator?.isOpen() ?? false; }
 
 	/** Writes the MP3 next to the board's attachments and drops an audio player on the page. */
-	async saveRecording(mp3: ArrayBuffer, seconds: number): Promise<void> {
-		const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-		let path = `Grabacion_${stamp}.mp3`;
+	async saveRecording(sound: ArrayBuffer, seconds: number, extension: string): Promise<void> {
+		const stamp = localStamp();
+		let path = `${getLocale() === "es" ? "Grabacion" : "Recording"}_${stamp}.${extension}`;
 		try {
 			path = await this.app.fileManager.getAvailablePathForAttachment(path, this.file?.path ?? "");
 		} catch { /* vault root when no attachment folder is configured */ }
@@ -4022,9 +4428,9 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		if (parent && !this.app.vault.getFolderByPath(parent)) {
 			await this.app.vault.createFolder(parent).catch(() => { /* folder already exists */ });
 		}
-		const saved = await this.app.vault.createBinary(path, mp3);
-		this.insertVaultFile(saved);
-		new Notice(tr("Grabación guardada ({p0} s): {p1}", { p0: Math.round(seconds), p1: saved.name }));
+		const saved = await this.app.vault.createBinary(path, sound);
+		this.insertVaultFile(saved, undefined, "audio");
+		new Notice(tr("Grabación guardada ({p0}): {p1}", { p0: formatClock(seconds), p1: saved.name }));
 	}
 
 	setCalculatorUnit(unit: AngleUnit): void { this.calculatorUnit = unit; }
@@ -4510,7 +4916,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		}
 	}
 
-	private insertVaultFile(file: TFile, at?: { x: number; y: number }): void {
+	private insertVaultFile(file: TFile, at?: { x: number; y: number }, as?: "audio"): void {
 		const extension = file.extension.toLowerCase();
 		if (extension === "pdf") {
 			this.insertPdfFile(file);
@@ -4520,15 +4926,15 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			new EpubModeModal(this.app, (mode) => this.placeVaultFile(file, at, mode)).open();
 			return;
 		}
-		this.placeVaultFile(file, at);
+		this.placeVaultFile(file, at, undefined, as);
 	}
 
-	private placeVaultFile(file: TFile, at?: { x: number; y: number }, epubMode?: "card" | "reader"): void {
+	private placeVaultFile(file: TFile, at?: { x: number; y: number }, epubMode?: "card" | "reader", as?: "audio"): void {
 		this.history.push();
-		const kind = this.embedKindFor(file);
+		const kind = as ?? this.embedKindFor(file);
 		const c = this.getViewportCenterScene();
 		const dimensions = kind === "video" ? { w: 560, h: 315 }
-			: kind === "audio" ? { w: 430, h: 130 }
+			: kind === "audio" ? { w: 430, h: 104 }
 			: kind === "image" ? { w: 480, h: 0 }
 			: kind === "note" ? { w: 320, h: 150 }
 			: kind === "board" ? { w: 320, h: 96 }
@@ -4577,8 +4983,21 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.save();
 	}
 
-	/** Anything an embed has to let go of when the board closes. */
-	registerCleanup(fn: () => void): void { this.register(fn); }
+	/**
+	 * Anything an embed has to let go of when its frame goes, which is on every
+	 * full repaint and not only when the board closes: an undo used to leave the
+	 * old PDF, chart or document alive behind the new one.
+	 */
+	registerCleanup(fn: () => void): void { this.embedCleanups.push(fn); }
+
+	private releaseEmbeds(): void {
+		const cleanups = this.embedCleanups;
+		this.embedCleanups = [];
+		for (const fn of cleanups) {
+			try { fn(); } catch (error) { console.error("NoteLens: could not release an embed", error); }
+		}
+	}
+
 	onEmbedDeleted(embed: Embed): void {
 		this.history.push();
 		this.data.embeds.remove(embed);
@@ -4649,10 +5068,18 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.syncToolbar();
 		};
 
-		const dialogTitle = tag.id === "tag_hover" ? tr("Nueva nota flotante") : tr("Nueva etiqueta: {p0}", { p0: defaultTitle });
-		new HoverNoteModal(this.app, dialogTitle, { title: defaultTitle, text: "" }, (content) => {
+		new HoverNoteModal(this.app, this.tagLook(tag), { title: defaultTitle, text: "" }, (content) => {
 			if (content) place(content);
-		}, tag.id === "tag_hover" ? undefined : "Añade el contexto de esta etiqueta. También puedes dibujar o adjuntar imágenes desde Pizarra.", tag.id === "tag_todo").open();
+		}).open();
+	}
+
+	/** How a tag's editor presents itself: its sign, its colour and the paper of this board. */
+	private tagLook(tag: QuickTag): HoverNoteLook {
+		return {
+			name: tr(stripLeadingEmoji(tag.label).trim() || tag.label), icon: tag.icon, color: tag.color,
+			paper: { color: this.data.backgroundColor, light: isLightColor(this.data.backgroundColor) },
+			taskMode: tag.id === "tag_todo"
+		};
 	}
 
 	/**
@@ -4902,8 +5329,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	private editBadgeNote(badge: Badge): void {
 		const tag = quickTagById(badge.tagId);
 		const fallbackTitle = stripLeadingEmoji(tag.label).trim() || tag.label;
-		const title = badge.tagId === "tag_hover" ? tr("Editar nota flotante") : tr("Editar etiqueta: {p0}", { p0: fallbackTitle });
-		new HoverNoteModal(this.app, title, { title: badge.title ?? fallbackTitle, text: badge.tooltip ?? "", sketch: badge.sketch, images: badge.images, checklist: badge.checklist }, (content) => {
+		new HoverNoteModal(this.app, this.tagLook(tag), { title: badge.title ?? fallbackTitle, text: badge.tooltip ?? "", sketch: badge.sketch, images: badge.images, checklist: badge.checklist }, (content) => {
 			if (!content) return;
 			this.history.push();
 			badge.title = content.title;
@@ -4921,7 +5347,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			}
 			this.refreshTagSummary();
 			this.save();
-		}, badge.tagId === "tag_hover" ? undefined : "Explica por qué marcaste esto. Aparece al pasar el cursor por la etiqueta.", badge.tagId === "tag_todo").open();
+		}).open();
 	}
 
 	// ------------------------------------------------------------------
@@ -5068,7 +5494,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			row.onclick = () => {
 				const pageId = badge.pageId ?? this.data.activePageId;
 				if (pageId !== this.data.activePageId) this.goToDocumentPage(pageId);
-				window.requestAnimationFrame(() => {
+				windowOf(this.workspaceEl).requestAnimationFrame(() => {
 					this.panToScene(badge.x, badge.y, Math.max(this.data.viewTransform.scale, 1));
 					this.clearSelection(false);
 					this.selBadges.add(badge.id);
@@ -5084,7 +5510,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 				if (matches) visible++;
 			}
 			if (items.length === 0) {
-				empty.setText(this.data.badges.length ? tr("Nada que mostrar con estos filtros.") : tr("Coloca etiquetas desde la fila superior: Importante, Duda, Idea clave, Tarea o Nota flotante."));
+				empty.setText(this.data.badges.length ? tr("Nada que mostrar con estos filtros.") : tr("Coloca etiquetas desde la barra de abajo: Importante, Duda, Idea clave, Tarea o Nota flotante."));
 				empty.removeClass("hidden");
 			} else if (visible === 0) {
 				empty.setText(tr("No hay etiquetas que coincidan con la búsqueda."));
@@ -5118,18 +5544,23 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		el.toggleClass("is-done", !!badge.done);
 		const checklist = badge.tagId === "tag_todo" ? badge.checklist ?? [] : [];
 		const completed = checklist.filter(item => item.done).length;
+		const light = isLightColor(this.data.backgroundColor);
+		const name = tr(stripLeadingEmoji(tag.label).trim() || tag.label);
+		const title = badge.title?.trim() || name;
 		const head = el.createDiv({ cls: "onenote-top-tooltip-head" });
 		setIcon(head.createSpan({ cls: "onenote-top-tooltip-icon" }), badge.done ? "check-circle-2" : tag.icon);
-		const heading: Record<string, string> = {
-			tag_star: tr("Importante"),
-			tag_question: badge.done ? tr("Duda resuelta") : tr("Duda pendiente"),
-			tag_idea: tr("Idea clave"),
-			tag_todo: badge.done ? tr("Tarea hecha") : tr("Tarea pendiente"),
-			tag_hover: badge.sketch && !badge.tooltip ? tr("Nota dibujada") : tr("Nota flotante")
-		};
-		head.createSpan({ cls: "onenote-top-tooltip-title", text: heading[badge.tagId] ?? tr(tag.label) });
-		if (checklist.length) head.createSpan({ cls: "onenote-top-tooltip-progress", text: `${completed}/${checklist.length}` });
-		if (badge.title?.trim()) el.createDiv({ cls: "onenote-top-tooltip-note-title", text: badge.title.trim() });
+		const words = head.createDiv({ cls: "onenote-top-tooltip-words" });
+		words.createDiv({ cls: "onenote-top-tooltip-title", text: title });
+		// The kind of tag is only said when the title does not say it already.
+		const kind = badge.tagId === "tag_question" ? (badge.done ? tr("Duda resuelta") : tr("Duda pendiente"))
+			: badge.tagId === "tag_todo" ? (badge.done ? tr("Tarea hecha") : tr("Tarea pendiente")) : title.toLowerCase() === name.toLowerCase() ? "" : name;
+		if (kind) words.createDiv({ cls: "onenote-top-tooltip-kind", text: checklist.length ? `${kind} (${completed}/${checklist.length})` : kind });
+		const edit = head.createEl("button", { cls: "onenote-top-tooltip-edit", type: "button" });
+		setIcon(edit, "pencil");
+		edit.title = tr("Editar");
+		edit.setAttr("aria-label", tr("Editar {p0}", { p0: title }));
+		edit.addEventListener("pointerdown", (event) => event.stopPropagation());
+		edit.addEventListener("click", (event) => { event.stopPropagation(); this.hideHoverTooltip(); this.editBadgeNote(badge); });
 		if (checklist.length) {
 			el.toggleClass("has-sketches", checklist.some(item => !!item.sketch));
 			const list = el.createDiv({ cls: "onenote-top-tooltip-checklist" });
@@ -5140,7 +5571,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 				setIcon(row.createSpan(), item.done ? "square-check-big" : "square");
 				if (item.sketch) {
 					const handwriting = row.createEl("img", { cls: "onenote-top-tooltip-step-sketch" });
-					handwriting.src = item.sketch;
+					showDrawing(handwriting, item.sketch, light, () => this.placeHoverTooltip(el, badge));
 					handwriting.alt = item.text || tr("Paso escrito a mano");
 					// Inline, so a stale stylesheet can never let the ink spill out of the card.
 					handwriting.setCssStyles({ display: "block", width: "auto", height: "auto", maxWidth: "100%", maxHeight: "68px" });
@@ -5169,23 +5600,19 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const images = badge.images ?? [];
 		if (badge.sketch || images.length) {
 			const preview = el.createDiv({ cls: "onenote-top-tooltip-sketch" });
-			for (const image of images) {
-				const img = preview.createEl("img", { cls: "onenote-top-tooltip-pinned-image" });
-				img.src = image.src;
-				img.alt = image.name;
-				img.style.left = `${image.x / HOVER_NOTE_BOARD_WIDTH * 100}%`;
-				img.style.top = `${image.y / HOVER_NOTE_BOARD_HEIGHT * 100}%`;
-				img.style.width = `${image.w / HOVER_NOTE_BOARD_WIDTH * 100}%`;
-				img.style.height = `${image.h / HOVER_NOTE_BOARD_HEIGHT * 100}%`;
-			}
-			if (badge.sketch) {
-				const drawing = preview.createEl("img", { cls: "onenote-top-tooltip-drawing" });
-				drawing.src = badge.sketch;
-				drawing.alt = tr("Trazos de la nota");
-			}
+			void tagPicture(badge.id, badge.sketch, images, light).then(picture => {
+				if (!picture || this.hoverTooltipEl !== el) { if (!picture) preview.remove(); return; }
+				picture.setAttr("role", "img");
+				picture.setAttr("aria-label", tr("Trazos de la nota"));
+				preview.appendChild(picture);
+				this.placeHoverTooltip(el, badge);
+			});
 		}
 		if (badge.tooltip) {
 			el.createDiv({ cls: "onenote-top-tooltip-body", text: badge.tooltip });
+			// What was written reads before the steps and the drawing under it.
+			const next = el.querySelector(".onenote-top-tooltip-checklist, .onenote-top-tooltip-sketch");
+			if (next) el.insertBefore(el.lastElementChild as HTMLElement, next);
 		} else if (!badge.sketch && !images.length && !checklist.length) {
 			const hints: Record<string, string> = {
 				tag_star: tr("Vuelve aquí al repasar. Doble clic para anotar por qué es importante."),
@@ -5198,7 +5625,16 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			el.createDiv({ cls: "onenote-top-tooltip-hint", text: near ? tr("Junto a: «{p0}»", { p0: near }) : (hints[badge.tagId] ?? "") });
 			if (near) el.createDiv({ cls: "onenote-top-tooltip-hint", text: hints[badge.tagId] ?? "" });
 		}
-		// Choose the side using the card's real size, so image notes never cover the top docks.
+		el.addClass("is-interactive");
+		el.addEventListener("pointerenter", () => this.cancelHoverTooltipHide());
+		el.addEventListener("pointerleave", () => this.scheduleHoverTooltipHide());
+		this.hoverTooltipEl = el;
+		this.hoverTooltipBadgeId = badge.id;
+		this.placeHoverTooltip(el, badge);
+	}
+
+	/** Puts the card over its tag, or under it, wherever its real size fits: a drawing arrives a moment later than the words. */
+	private placeHoverTooltip(el: HTMLElement, badge: Badge): void {
 		const badgeEl = this.pageElement(badge.id);
 		const badgeW = (badgeEl?.offsetWidth ?? 120) * (badge.scale ?? 1);
 		const badgeH = (badgeEl?.offsetHeight ?? 28) * (badge.scale ?? 1);
@@ -5217,15 +5653,9 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const safeScreenX = minScreenX <= maxScreenX ? clamp(desiredScreenX, minScreenX, maxScreenX) : viewport.width / 2;
 		el.style.left = `${(safeScreenX - vt.x) / vt.scale}px`;
 		el.style.top = below ? `${badge.y + badgeH + 12}px` : `${badge.y - 10}px`;
-		// Task cards are interactive, so the pointer must be able to reach them.
-		const interactive = checklist.length > 0;
-		el.toggleClass("is-interactive", interactive);
-		if (interactive) {
-			el.addEventListener("pointerenter", () => this.cancelHoverTooltipHide());
-			el.addEventListener("pointerleave", () => this.scheduleHoverTooltipHide());
-		}
-		this.hoverTooltipEl = el;
-		this.hoverTooltipBadgeId = badge.id;
+		// The arrow keeps pointing at the tag even when the card had to move aside.
+		const shift = clamp((desiredScreenX - safeScreenX) / vt.scale, -(el.offsetWidth / 2 - 22), el.offsetWidth / 2 - 22);
+		el.style.setProperty("--arrow", `${shift}px`);
 	}
 
 	private cancelHoverTooltipHide(): void {
@@ -5353,6 +5783,17 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	get aiUseBoardContext(): boolean { return this.plugin.settings.aiUseBoardContext === true; }
 
 	/** Opens Obsidian's settings on the NoteLens tab. */
+	usePaperByDefault(): void {
+		const s = this.plugin.settings;
+		s.defaultBackground = this.data.background === "margin" ? "lines" : this.data.background;
+		s.defaultMargin = this.marginEnabled;
+		s.defaultPageColor = this.backgroundColor;
+		s.defaultLineColor = this.lineColor;
+		s.defaultGridSize = this.gridSize;
+		void this.plugin.saveSettings();
+		new Notice(tr("Las pizarras nuevas empezarán con este papel."));
+	}
+
 	openPluginSettings(): void {
 		const app = this.app as unknown as {
 			setting?: { open(): void; openTabById(id: string): void };
@@ -5612,6 +6053,48 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.save();
 	}
 
+	/** A copy of a page and everything on it, right after it. */
+	duplicateDocumentPage(id: string): void {
+		this.commitTextEditor();
+		this.syncActivePageMeta();
+		const index = this.data.pages.findIndex(page => page.id === id);
+		if (index < 0) return;
+		this.history.push();
+		const source = this.data.pages[index];
+		const page: DocumentPage = { ...source, viewTransform: { ...source.viewTransform }, id: genId("page"), title: tr("{p0} (copia)", { p0: source.title }).slice(0, 80) };
+		this.data.pages.splice(index + 1, 0, page);
+		const copy = <T extends { id: string; pageId?: string }>(list: T[], prefix: string) => {
+			for (const item of list.filter(o => o.pageId === id)) list.push({ ...(JSON.parse(JSON.stringify(item)) as T), id: genId(prefix), pageId: page.id });
+		};
+		copy(this.data.strokes, "stroke"); copy(this.data.shapes, "shape"); copy(this.data.badges, "badge");
+		copy(this.data.texts, "text"); copy(this.data.tables, "table"); copy(this.data.embeds, "embed");
+		this.save();
+		this.goToDocumentPage(page.id);
+	}
+
+	/** Puts a page at another place of the notebook; the one on screen stays on screen. */
+	moveDocumentPage(id: string, to: number): void {
+		const from = this.data.pages.findIndex(page => page.id === id);
+		const target = clamp(to, 0, this.data.pages.length - 1);
+		if (from < 0 || from === target) return;
+		this.syncActivePageMeta();
+		this.history.push();
+		const [page] = this.data.pages.splice(from, 1);
+		this.data.pages.splice(target, 0, page);
+		panelHooks(this.workspaceEl).__refreshPages?.();
+		panelHooks(this.workspaceEl).__refreshBookmarks?.();
+		this.refreshTagSummary();
+		this.save();
+	}
+
+	drawPageThumbnail(id: string, canvas: HTMLCanvasElement, width: number, height: number): void {
+		const page = this.data.pages.find(item => item.id === id);
+		if (!page) return;
+		// The page on screen carries its paper on the document until it is put away.
+		const shown = id === this.data.activePageId ? { ...page, backgroundColor: this.data.backgroundColor, background: this.data.background } : page;
+		drawPageThumbnail(canvas, shown, this.data, width, height);
+	}
+
 	goToDocumentPage(id: string): void {
 		const page = this.data.pages.find(item => item.id === id);
 		if (!page || page.id === this.data.activePageId) return;
@@ -5718,7 +6201,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		if (!bookmark) return;
 		const pageId = bookmark.pageId ?? this.data.activePageId;
 		if (pageId !== this.data.activePageId) this.goToDocumentPage(pageId);
-		window.requestAnimationFrame(() => this.panToScene(bookmark.x, bookmark.y, bookmark.scale));
+		windowOf(this.workspaceEl).requestAnimationFrame(() => this.panToScene(bookmark.x, bookmark.y, bookmark.scale));
 	}
 
 	private panToScene(sceneX: number, sceneY: number, targetScale = this.data.viewTransform.scale): void {
@@ -5728,21 +6211,22 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const target = { x: rect.width / 2 - sceneX * scale, y: rect.height / 2 - sceneY * scale, scale };
 		const started = performance.now();
 		const duration = 320;
-		const animate = (now: number) => {
-			const t = Math.min(1, (now - started) / duration);
+		const animate = () => {
+			// Not the time the frame brings: each window counts from its own start.
+			const t = Math.min(1, (performance.now() - started) / duration);
 			const eased = 1 - Math.pow(1 - t, 3);
 			this.data.viewTransform.x = start.x + (target.x - start.x) * eased;
 			this.data.viewTransform.y = start.y + (target.y - start.y) * eased;
 			this.data.viewTransform.scale = start.scale + (target.scale - start.scale) * eased;
 			this.applyStageTransform();
 			this.renderer.renderAll(this.pageStrokes, this.pageShapes, this.data.viewTransform);
-			if (t < 1) window.requestAnimationFrame(animate);
+			if (t < 1) windowOf(this.workspaceEl).requestAnimationFrame(animate);
 			else {
 				this.syncToolbar();
 				this.save();
 			}
 		};
-		window.requestAnimationFrame(animate);
+		windowOf(this.workspaceEl).requestAnimationFrame(animate);
 	}
 
 	/**
@@ -5776,7 +6260,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		try {
 			const page = this.activePageDocument();
 			const bytes = createA4Pdf(page, this.getViewportSceneBounds(), await this.rasterizeFormulas(page));
-			const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+			const stamp = localStamp();
 			const base = `NoteLens-${stamp}.pdf`;
 			let path = base;
 			try {
@@ -6020,8 +6504,21 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 				if (table.headerColumn && col === 0) input.addClass("is-header-column");
 				if (!isHeader && (row - (table.header ? 1 : 0)) % 2 === 1) input.addClass("is-alt-row");
 				input.placeholder = isHeader && !(table.headerColumn && col === 0) ? tr("Encabezado") : "";
-				input.value = table.cells[row]?.[col] ?? "";
+				input.value = cellText(table.cells, row, col);
 				input.toggleClass("is-number", !isHeader && numeric(input.value));
+				input.toggleClass("is-formula", isFormula(table.cells[row]?.[col]));
+				// A cell that works something out shows the result, and its formula while it is being written.
+				input.addEventListener("focus", () => { if (isFormula(table.cells[row][col])) input.value = table.cells[row][col]; });
+				input.addEventListener("blur", () => {
+					for (let r = 0; r < table.rows; r++) for (let c = 0; c < table.cols; c++) {
+						const cell = cells[r * table.cols + c];
+						const formula = isFormula(table.cells[r]?.[c]);
+						if (!cell || (!formula && !cell.hasClass("is-formula"))) continue;
+						cell.value = cellText(table.cells, r, c);
+						cell.toggleClass("is-formula", formula);
+						cell.toggleClass("is-number", !(table.header && r === 0) && numeric(cell.value));
+					}
+				});
 				input.setAttr("aria-label", tr("Fila {p0}, columna {p1}", { p0: row + 1, p1: col + 1 }));
 				input.addEventListener("pointerdown", (event) => event.stopPropagation());
 				input.addEventListener("input", () => {
@@ -6070,7 +6567,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			handle.addEventListener("pointerdown", (event) => this.startTableRowResize(event, table, row));
 		}
 
-		window.requestAnimationFrame(() => { for (const input of cells) fit(input); });
+		windowOf(this.workspaceEl).requestAnimationFrame(() => { for (const input of cells) fit(input); });
 
 		const resize = el.createDiv({ cls: "notelens-table-resize" });
 		resize.title = tr("Redimensionar tabla");
@@ -6117,12 +6614,13 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.renderAll();
 			this.save();
 		});
+		const win = windowOf(this.workspaceEl);
 		const close = (event: PointerEvent) => {
-			if (event.target instanceof Node && pop.contains(event.target)) return;
+			if (pop.contains(event.target as Node | null)) return;
 			pop.remove();
-			window.removeEventListener("pointerdown", close, true);
+			win.removeEventListener("pointerdown", close, true);
 		};
-		window.setTimeout(() => window.addEventListener("pointerdown", close, true), 0);
+		window.setTimeout(() => win.addEventListener("pointerdown", close, true), 0);
 	}
 
 	private showTableCellMenu(event: MouseEvent, table: CanvasTable, row: number, col: number): void {
@@ -6160,6 +6658,17 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			const titleEl = this.pageElement(table.id)?.querySelector<HTMLElement>(".notelens-table-title") ?? null;
 			if (titleEl) this.renameTable(table, titleEl);
 		}));
+		if (col >= 0) {
+			menu.addSeparator();
+			menu.addItem(item => item.setTitle(tr("Ordenar por esta columna, de menor a mayor")).setIcon("arrow-up-narrow-wide").onClick(() => this.sortTable(table, col, false)));
+			menu.addItem(item => item.setTitle(tr("Ordenar por esta columna, de mayor a menor")).setIcon("arrow-down-wide-narrow").onClick(() => this.sortTable(table, col, true)));
+			menu.addItem(item => item.setTitle(tr("Sumar esta columna debajo")).setIcon("sigma").onClick(() => this.totalTableColumn(table, col, getLocale() === "es" ? "=suma" : "=sum")));
+			menu.addItem(item => item.setTitle(tr("Media de esta columna debajo")).setIcon("divide").onClick(() => this.totalTableColumn(table, col, getLocale() === "es" ? "=media" : "=average")));
+			menu.addSeparator();
+		}
+		menu.addItem(item => item.setTitle(tr("Copiar como tabla de Markdown")).setIcon("clipboard-copy").onClick(() => {
+			void navigator.clipboard.writeText(toMarkdownTable(table.cells)).then(() => new Notice(tr("Tabla copiada como Markdown.")), () => new Notice(tr("No se pudo copiar.")));
+		}));
 		menu.addItem(item => item.setTitle(tr("Crear gráfico con estos datos")).setIcon("bar-chart-3").onClick(() => this.chartFromTable(table)));
 		menu.addSeparator();
 		menu.addItem(item => item.setTitle(tr("Eliminar tabla")).setIcon("trash-2").onClick(() => {
@@ -6169,6 +6678,35 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.save();
 		}));
 		menu.showAtMouseEvent(event);
+	}
+
+	private sortTable(table: CanvasTable, col: number, descending: boolean): void {
+		const first = table.header ? 1 : 0;
+		// A last row that adds up the others is not one of them.
+		const last = table.cells[table.rows - 1]?.some(isFormula) ? table.rows - 1 : table.rows;
+		const order = sortRows(table.cells, Array.from({ length: last - first }, (_, i) => first + i), col, descending);
+		this.history.push();
+		const rows = order.map(row => table.cells[row]), heights = order.map(row => table.rowHeights?.[row]);
+		rows.forEach((cells, i) => { table.cells[first + i] = cells; });
+		if (table.rowHeights) heights.forEach((h, i) => { if (h !== undefined) table.rowHeights![first + i] = h; });
+		this.renderAll();
+		this.save();
+	}
+
+	/** Writes a formula under the column: in the row of totals if there is one, or in a new one. */
+	private totalTableColumn(table: CanvasTable, col: number, formula: string): void {
+		const last = table.cells[table.rows - 1];
+		const free = last && !last[col]?.trim() && (last.some(isFormula) || last.every(cell => !cell.trim()));
+		if (free) this.history.push();
+		else {
+			if (table.rows >= 40) return;
+			this.insertTableRow(table, table.rows);
+		}
+		const row = table.cells[table.rows - 1];
+		row[col] = formula;
+		if (col > 0 && !row[0]?.trim()) row[0] = formula.startsWith("=su") ? tr("Total") : tr("Media");
+		this.renderAll();
+		this.save();
 	}
 
 	private insertTableRow(table: CanvasTable, at: number): void {
@@ -6235,6 +6773,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const scale = this.data.viewTransform.scale;
 		const el = this.pageElement(table.id);
 		const grid = el?.querySelector<HTMLElement>(".notelens-table-grid");
+		const win = windowOf(this.workspaceEl);
 		const onMove = (move: PointerEvent) => {
 			const delta = (move.clientX - startX) / scale;
 			const next = [...widths];
@@ -6246,13 +6785,13 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.renderSelectionBox();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove, { capture: true });
-			window.removeEventListener("pointerup", onUp, { capture: true });
+			win.removeEventListener("pointermove", onMove, { capture: true });
+			win.removeEventListener("pointerup", onUp, { capture: true });
 			this.renderAll();
 			this.save();
 		};
-		window.addEventListener("pointermove", onMove, { capture: true });
-		window.addEventListener("pointerup", onUp, { capture: true });
+		win.addEventListener("pointermove", onMove, { capture: true });
+		win.addEventListener("pointerup", onUp, { capture: true });
 	}
 
 	private startTableRowResize(event: PointerEvent, table: CanvasTable, row: number): void {
@@ -6264,6 +6803,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const scale = this.data.viewTransform.scale;
 		const el = this.pageElement(table.id);
 		const grid = el?.querySelector<HTMLElement>(".notelens-table-grid");
+		const win = windowOf(this.workspaceEl);
 		const onMove = (move: PointerEvent) => {
 			const delta = (move.clientY - startY) / scale;
 			const next = [...heights];
@@ -6275,13 +6815,13 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.renderSelectionBox();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove, { capture: true });
-			window.removeEventListener("pointerup", onUp, { capture: true });
+			win.removeEventListener("pointermove", onMove, { capture: true });
+			win.removeEventListener("pointerup", onUp, { capture: true });
 			this.renderAll();
 			this.save();
 		};
-		window.addEventListener("pointermove", onMove, { capture: true });
-		window.addEventListener("pointerup", onUp, { capture: true });
+		win.addEventListener("pointermove", onMove, { capture: true });
+		win.addEventListener("pointerup", onUp, { capture: true });
 	}
 
 	private startTableResize(event: PointerEvent, table: CanvasTable, el: HTMLElement): void {
@@ -6296,6 +6836,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const heights = [...this.tableRowHeights(table)];
 		const scale = this.data.viewTransform.scale;
 		const grid = el.querySelector<HTMLElement>(".notelens-table-grid");
+		const win = windowOf(this.workspaceEl);
 		const onMove = (move: PointerEvent) => {
 			table.w = clamp(startW + (move.clientX - startX) / scale, 220, 1400);
 			table.h = clamp(startH + (move.clientY - startY) / scale, 120, 1200);
@@ -6311,13 +6852,13 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.renderSelectionBox();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove, { capture: true });
-			window.removeEventListener("pointerup", onUp, { capture: true });
+			win.removeEventListener("pointermove", onMove, { capture: true });
+			win.removeEventListener("pointerup", onUp, { capture: true });
 			this.renderAll();
 			this.save();
 		};
-		window.addEventListener("pointermove", onMove, { capture: true });
-		window.addEventListener("pointerup", onUp, { capture: true });
+		win.addEventListener("pointermove", onMove, { capture: true });
+		win.addEventListener("pointerup", onUp, { capture: true });
 	}
 
 	// ------------------------------------------------------------------
@@ -6572,7 +7113,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			// A focus steal in the same click that opened the editor is not
 			// the user leaving: take the focus back instead of committing.
 			if (!next && editor.isConnected && performance.now() - openedAt < 250) {
-				window.requestAnimationFrame(() => { if (this.activeTextEditor === editor) editor.focus({ preventScroll: true }); });
+				windowOf(this.workspaceEl).requestAnimationFrame(() => { if (this.activeTextEditor === editor) editor.focus({ preventScroll: true }); });
 				return;
 			}
 			this.commitTextEditor();
@@ -6634,7 +7175,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			const next = event.relatedTarget as Node | null;
 			if (next && this.formatBarEl?.contains(next)) return;
 			if (!next && editor.isConnected && performance.now() - openedAt < 250) {
-				window.requestAnimationFrame(() => { if (this.activeTextEditor === editor) editor.focus({ preventScroll: true }); });
+				windowOf(this.workspaceEl).requestAnimationFrame(() => { if (this.activeTextEditor === editor) editor.focus({ preventScroll: true }); });
 				return;
 			}
 			this.commitTextEditor();
@@ -7208,12 +7749,53 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		if (!boxes.length) return;
 		this.history.push();
 		const cover = !boxes.every(t => t.cover);
-		for (const tb of boxes) tb.cover = cover || undefined;
+		for (const tb of boxes) { tb.cover = cover || undefined; if (!cover) tb.study = undefined; }
 		this.renderAll();
 		this.renderSelectionBox();
 		this.save();
-		new Notice(cover ? tr("Tapado para repasar. Toca la tarjeta para verla.") : tr("Destapado."));
+		new Notice(cover ? tr("Tapado para repasar. Toca la tarjeta para verla, o pulsa Repasar para hacerlas todas.") : tr("Destapado."));
+		this.syncToolbar();
 	}
+
+	/** The covered cards of the whole notebook, those due today first. */
+	getStudyCards(): TextBox[] {
+		return this.data.texts.filter(t => t.cover);
+	}
+
+	showStudyCard(id: string): void {
+		const tb = this.data.texts.find(t => t.id === id);
+		if (!tb) return;
+		if (tb.pageId && tb.pageId !== this.data.activePageId) this.goToDocumentPage(tb.pageId);
+		this.revealAllCovers(false);
+		const rect = this.elementSceneRect(id);
+		// A little above the middle: the answer buttons sit at the foot of the board.
+		// and on a phone the whole card has to fit across.
+		const wide = rect ? (this.workspaceEl.clientWidth - 48) / rect.w : 1;
+		const scale = Math.min(clamp(this.data.viewTransform.scale, 0.8, 1.4), Math.max(0.35, wide));
+		if (rect) this.panToScene(rect.x + rect.w / 2, rect.y + rect.h / 2 + 50 / scale, scale);
+		for (const el of Array.from(this.workspaceEl.querySelectorAll(".is-study-current"))) el.removeClass("is-study-current");
+		this.pageElement(id)?.addClass("is-study-current");
+	}
+
+	revealStudyCard(id: string): void { this.pageElement(id)?.addClass("is-revealed"); }
+
+	gradeStudyCard(id: string, known: boolean): StudyState | null {
+		const tb = this.data.texts.find(t => t.id === id);
+		if (!tb) return null;
+		tb.study = grade(tb.study, known);
+		this.save();
+		return tb.study;
+	}
+
+	endStudy(): void {
+		for (const el of Array.from(this.workspaceEl.querySelectorAll(".is-study-current"))) el.removeClass("is-study-current");
+		this.revealAllCovers(false);
+		this.syncToolbar();
+	}
+
+	toggleReview(): void { this.review?.toggle(); this.syncToolbar(); }
+	isReviewOpen(): boolean { return !!this.review?.isOpen(); }
+	dueStudyCards(): number { return this.getStudyCards().filter(tb => isDue(tb)).length; }
 
 	/** Every covered box on the page, uncovered for a moment, or covered back. */
 	private revealAllCovers(show: boolean): void {
@@ -7241,6 +7823,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const originalW = tb.w ?? el.offsetWidth;
 		const originalH = tb.h ?? el.offsetHeight;
 		const scale = this.data.viewTransform.scale;
+		const win = windowOf(this.workspaceEl);
 		const onMove = (event: PointerEvent) => {
 			tb.w = clamp(originalW + (event.clientX - startX) / scale, 120, 900);
 			tb.h = clamp(originalH + (event.clientY - startY) / scale, 34, 900);
@@ -7249,19 +7832,19 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.save();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-			window.removeEventListener("pointercancel", onUp);
+			win.removeEventListener("pointermove", onMove);
+			win.removeEventListener("pointerup", onUp);
+			win.removeEventListener("pointercancel", onUp);
 			this.save();
 		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
-		window.addEventListener("pointercancel", onUp);
+		win.addEventListener("pointermove", onMove);
+		win.addEventListener("pointerup", onUp);
+		win.addEventListener("pointercancel", onUp);
 	}
 
 	private updateToolPointerPreview(e: PointerEvent): void {
-		const target = e.target instanceof Element ? e.target : null;
-		const focused = document.activeElement as HTMLElement | null;
+		const target = e.target && "closest" in e.target ? e.target as Element : null;
+		const focused = this.workspaceEl.ownerDocument.activeElement as HTMLElement | null;
 		const typing = !!focused && (focused.isContentEditable || focused.tagName === "TEXTAREA" || focused.tagName === "INPUT");
 		const overPage = !!target && this.workspaceEl.contains(target)
 			&& (target === this.workspaceEl || target === this.renderer.canvas || target === this.stageEl || this.stageEl.contains(target))
@@ -7320,14 +7903,13 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.eraserCursorEl = this.workspaceEl.createDiv({ cls: "notelens-eraser-pointer" });
 			this.eraserCursorEl.setAttr("aria-hidden", "true");
 			this.eraserCursorEl.createDiv({ cls: "notelens-eraser-pointer-area" });
-			const tool = this.eraserCursorEl.createDiv({ cls: "notelens-eraser-pointer-tool" });
-			setEraserIcon(tool, 30);
 		}
 		this.syncEraserCursorSize();
 		this.eraserCursorEl.toggleClass("is-active", this.isErasing);
 		const rect = this.workspaceEl.getBoundingClientRect();
 		this.eraserCursorEl.style.left = `${e.clientX - rect.left}px`;
 		this.eraserCursorEl.style.top = `${e.clientY - rect.top}px`;
+		if (!this.isErasing) this.showEraseGhost(this.getSceneCoords(e.clientX, e.clientY));
 	}
 
 	/**
@@ -7366,7 +7948,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	/** True where the browser gives the board a bare crosshair instead of a drawn cursor. */
 	private coarsePointer(): boolean {
 		if (this.coarsePointerCache === null) {
-			this.coarsePointerCache = typeof window.matchMedia === "function" && window.matchMedia("(any-pointer: coarse)").matches;
+			this.coarsePointerCache = typeof windowOf(this.workspaceEl).matchMedia === "function" && windowOf(this.workspaceEl).matchMedia("(any-pointer: coarse)").matches;
 		}
 		return this.coarsePointerCache;
 	}
@@ -7385,6 +7967,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	private hideEraserCursor(): void {
 		this.eraserCursorEl?.remove();
 		this.eraserCursorEl = null;
+		this.showEraseGhost(null);
 	}
 
 	private applyTextStyles(el: HTMLElement, tb: TextBox): void {
@@ -7427,6 +8010,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 
 	private formatBarEl: HTMLElement | null = null;
 	private formatBarWatch: (() => void) | null = null;
+	private formatBarDoc: Document | null = null;
 	private editSessionPushed = false;
 
 	private pushEditSession(): void {
@@ -7476,7 +8060,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			// Never reaches the canvas: with the text tool active that click
 			// would otherwise end the edit (or open a new box) instead of formatting.
 			e.stopPropagation();
-			if (!(e.target instanceof HTMLSelectElement)) e.preventDefault();
+			if ((e.target as HTMLElement | null)?.tagName !== "SELECT") e.preventDefault();
 		});
 		// After picking a font or a language the caret goes back where it was.
 		bar.addEventListener("change", () => el.focus());
@@ -7718,13 +8302,15 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		if (rich) {
 			// The buttons light up for wherever the caret is now.
 			this.formatBarWatch = () => { if (this.formatBarEl === bar) refreshStates(); };
-			document.addEventListener("selectionchange", this.formatBarWatch);
+			this.formatBarDoc = el.ownerDocument;
+			this.formatBarDoc.addEventListener("selectionchange", this.formatBarWatch);
 		}
 	}
 
 	private hideFormatBar(): void {
 		if (this.formatBarWatch) {
-			document.removeEventListener("selectionchange", this.formatBarWatch);
+			this.formatBarDoc?.removeEventListener("selectionchange", this.formatBarWatch);
+			this.formatBarDoc = null;
 			this.formatBarWatch = null;
 		}
 		this.formatBarEl?.remove();
@@ -7777,6 +8363,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		const origY = embed.y;
 		const scale = this.data.viewTransform.scale;
 
+		const win = windowOf(this.workspaceEl);
 		const onMove = (ev: PointerEvent) => {
 			embed.x = origX + (ev.clientX - startX) / scale;
 			embed.y = origY + (ev.clientY - startY) / scale;
@@ -7787,14 +8374,14 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 			this.save();
 		};
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-			window.removeEventListener("pointercancel", onUp);
+			win.removeEventListener("pointermove", onMove);
+			win.removeEventListener("pointerup", onUp);
+			win.removeEventListener("pointercancel", onUp);
 			this.save();
 		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
-		window.addEventListener("pointercancel", onUp);
+		win.addEventListener("pointermove", onMove);
+		win.addEventListener("pointerup", onUp);
+		win.addEventListener("pointercancel", onUp);
 	}
 
 	// ------------------------------------------------------------------
@@ -7808,7 +8395,14 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 	 */
 	private watchVault(): void {
 		this.registerEvent(this.app.vault.on("modify", file => {
-			if (!(file instanceof TFile) || !this.file || file.path !== this.file.path || this.loadFailed) return;
+			if (!(file instanceof TFile) || !this.file || file.path !== this.file.path) return;
+			// It could not be read when it was opened, often because a sync tool was
+			// halfway through it. Now that it has changed, try again.
+			if (this.loadFailed) {
+				window.clearTimeout(this.reloadTimer);
+				this.reloadTimer = window.setTimeout(() => { if (this.loadFailed && this.file === file) void this.readBoardFile(file, true); }, 400);
+				return;
+			}
 			void this.app.vault.read(file).then(content => this.handleExternalContent(content)).catch(() => { /* the next write will tell */ });
 		}));
 		const conflictWatch = (file: TAbstractFile) => {
@@ -7819,9 +8413,7 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.registerEvent(this.app.vault.on("delete", conflictWatch));
 		this.registerEvent(this.app.vault.on("rename", conflictWatch));
 		this.registerDomEvent(this.workspaceEl, "pointerdown", () => { this.pointerHeld = true; }, { capture: true });
-		const release = () => { this.pointerHeld = false; };
-		this.registerDomEvent(window, "pointerup", release, { capture: true });
-		this.registerDomEvent(window, "pointercancel", release, { capture: true });
+		this.register(() => window.clearTimeout(this.reloadTimer));
 		this.register(() => { if (this.externalRetry !== null) window.clearTimeout(this.externalRetry); });
 	}
 
@@ -7834,7 +8426,8 @@ export class OneNoteCanvasView extends FileView implements ToolbarHost, EmbedHos
 		this.externalRetry = null;
 		// Swapping the document under a stroke in progress or an open text box
 		// would lose what the hand is doing; wait for it to finish.
-		if (this.pointerHeld || this.isDrawing || this.activeTextEditor) {
+		const writing = !!this.workspaceEl.ownerDocument.activeElement?.closest(".notelens-office-app");
+		if (this.pointerHeld || this.isDrawing || this.activeTextEditor || (writing && this.workspaceEl.contains(this.workspaceEl.ownerDocument.activeElement))) {
 			this.externalRetry = window.setTimeout(() => {
 				this.externalRetry = null;
 				if (!this.file) return;

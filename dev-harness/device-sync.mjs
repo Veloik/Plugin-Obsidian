@@ -150,5 +150,35 @@ ok("una copia en conflicto se anuncia", conflict.shown);
 ok("fusionar la trae a la pizarra y al disco", conflict.merged && conflict.onDisk);
 ok("y la copia va a la papelera", conflict.trashed && conflict.gone);
 
+// 8. A board saved by an old version: undoing the first change comes back to a board that works.
+const legacy = await page.evaluate(async () => {
+	const v = window.__view;
+	window.__saved = JSON.stringify({ version: 1, background: "lines", viewTransform: { x: 0, y: 0, scale: 1 }, texts: [{ id: "old-text", x: 200, y: 200, text: "Apunte viejo", fontSize: 20, color: "#ffffff" }] });
+	await v.onLoadFile(v.file);
+	try {
+		v.history.push();
+		v.data.strokes.push(window.__stroke("new-ink", 100));
+		v.save();
+		v.undo();
+		v.goToDocumentPage(v.data.activePageId);
+	} catch (e) { return { error: e.message }; }
+	await new Promise(r => setTimeout(r, 600));
+	return { pages: v.data.pages?.length, text: v.data.texts[0]?.text, ink: v.data.strokes.length, disk: JSON.parse(window.__saved).version };
+});
+ok("deshacer en una pizarra de una versión antigua la deja sana", legacy.pages === 1 && legacy.text === "Apunte viejo" && legacy.ink === 0 && legacy.disk === 10, JSON.stringify(legacy));
+
+// 9. Opened while the sync tool was halfway through it: protected, and read by itself when the rest arrives.
+const recovered = await page.evaluate(async () => {
+	const v = window.__view, whole = window.__saved;
+	window.__saved = whole.slice(0, 40);
+	await v.onLoadFile(v.file);
+	const locked = v.workspaceEl.inert;
+	window.__saved = whole;
+	window.__fire("modify", v.file);
+	await new Promise(r => setTimeout(r, 800));
+	return { locked, open: !v.workspaceEl.inert, text: v.data.texts[0]?.text, disk: window.__saved === whole, banner: !!document.querySelector(".notelens-load-error") };
+});
+ok("una pizarra abierta a medio sincronizar se abre sola al llegar entera", recovered.locked && recovered.open && recovered.text === "Apunte viejo" && recovered.disk && !recovered.banner, JSON.stringify(recovered));
+
 if (!process.exitCode) console.log("todo correcto");
 await browser.close();

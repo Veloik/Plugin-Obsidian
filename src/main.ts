@@ -10,6 +10,7 @@ import { runLocalStudyTool } from "./local-intelligence";
 import { DocumentDefaults, createEmptyDocument } from "./types";
 import { DEFAULT_SETTINGS, NoteLensSettingTab, NoteLensSettings, normalizeSettings } from "./settings";
 import { getLocale, setLocale, tr } from "./i18n";
+import { localDay } from "./local-date";
 import { loadInkMemory } from "./ink-memory";
 
 export default class OneNotePlugin extends Plugin {
@@ -120,7 +121,7 @@ export default class OneNotePlugin extends Plugin {
 	}
 
 	async createNewOneNoteFile(folder?: TFolder): Promise<void> {
-		const dateStr = new Date().toISOString().slice(0, 10);
+		const dateStr = localDay();
 		const dir = folder && !folder.isRoot() ? `${folder.path}/` : "";
 		// The name of the file itself, which is not the same word as the "Board"
 		// tab inside a tag: a board is called a Dashboard in the English build.

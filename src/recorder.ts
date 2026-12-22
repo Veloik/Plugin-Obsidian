@@ -11,18 +11,27 @@ import { tr } from "./i18n";
 export interface RecorderHost {
 	/** The view owning the panel; its vault decides where the position is remembered. */
 	readonly app: App;
-	/** Stores the MP3 in the vault and places it on the board. */
-	saveRecording(mp3: ArrayBuffer, seconds: number): Promise<void>;
+	/** Stores the sound in the vault and places it on the board. */
+	saveRecording(sound: ArrayBuffer, seconds: number, extension: string): Promise<void>;
 	/** Optional speech-to-text, where the platform offers it. */
 	startDictation(): void;
 }
 
-type State = "idle" | "requesting" | "recording" | "encoding";
+type State = "idle" | "requesting" | "recording" | "paused" | "encoding" | "saved";
 
-function formatClock(seconds: number): string {
+export interface RecorderPanel {
+	toggle(): void;
+	isOpen(): boolean;
+	/** A recording is under way, paused or not. */
+	isLive(): boolean;
+	/** Ends whatever is being recorded and waits until it is safe in the vault. */
+	settle(): Promise<void>;
+}
+
+export function formatClock(seconds: number): string {
 	const m = Math.floor(seconds / 60);
 	const s = Math.floor(seconds % 60);
-	return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+	return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
 function pickMimeType(): string | undefined {
@@ -82,61 +91,146 @@ function explainMediaError(error: unknown): string {
 	return error instanceof Error ? error.message : "No se pudo iniciar la grabación.";
 }
 
-export function createRecorderPanel(host: RecorderHost, container: HTMLElement): { toggle: () => void; isOpen: () => boolean } {
+/** Past this, turning the sound into MP3 asks for more memory than a tablet has. */
+const LONGEST_MP3 = 40 * 60;
+
+/** The sound as MP3, or as it was recorded when it is too long or cannot be converted: never lost. */
+async function packSound(blob: Blob, seconds: number, onProgress: (fraction: number) => void): Promise<{ data: ArrayBuffer; extension: string }> {
+	if (seconds <= LONGEST_MP3) {
+		try { return { data: await encodeMp3(blob, onProgress), extension: "mp3" }; }
+		catch (error) { console.warn("NoteLens: the recording is kept as it came", error); }
+	}
+	return { data: await blob.arrayBuffer(), extension: /mp4/.test(blob.type) ? "m4a" : /ogg/.test(blob.type) ? "ogg" : "webm" };
+}
+
+/** One bar of the wave every this many milliseconds. */
+const BAR_EVERY = 90;
+
+/**
+ * The recorder has two sizes. At rest it is a small card with one red button;
+ * while it records it is a thin strip - time, voice, pause, save - so the page
+ * stays free to write on.
+ */
+export function createRecorderPanel(host: RecorderHost, container: HTMLElement): RecorderPanel {
 	const panel = container.createDiv({ cls: "notelens-recorder hidden" });
 	for (const type of ["pointerdown", "pointerup", "dblclick"]) panel.addEventListener(type, (e) => e.stopPropagation());
 	panel.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 	panel.addEventListener("keydown", (e) => e.stopPropagation());
 
 	const header = panel.createDiv({ cls: "notelens-recorder-header" });
-	setIcon(header.createSpan({ cls: "notelens-calculator-icon" }), "mic");
 	header.createSpan({ cls: "notelens-calculator-title", text: tr("Grabadora") });
-	const closeBtn = header.createEl("button", { cls: "notelens-embed-close" });
+	const closeBtn = header.createEl("button", { cls: "notelens-embed-close", type: "button" });
 	setIcon(closeBtn, "x");
+	closeBtn.setAttr("aria-label", tr("Cerrar"));
+
+	const button = (cls: string, icon: string, label: string) => {
+		const b = body.createEl("button", { cls, type: "button" });
+		if (icon) setIcon(b, icon);
+		b.title = label;
+		b.setAttr("aria-label", label);
+		return b;
+	};
+	const body = panel.createDiv({ cls: "notelens-recorder-body" });
+	const recordBtn = button("notelens-recorder-record", "", tr("Grabar"));
+	body.createSpan({ cls: "notelens-recorder-lamp" });
+	const clock = body.createDiv({ cls: "notelens-recorder-clock", text: "0:00" });
+	const wave = body.createEl("canvas", { cls: "notelens-recorder-wave" });
+	const pauseBtn = button("notelens-recorder-pause", "pause", tr("Pausar"));
+	const stopBtn = button("notelens-recorder-stop", "check", tr("Terminar y guardar"));
+	const cancelBtn = button("notelens-recorder-cancel", "trash-2", tr("Descartar"));
 	makeDraggable(host.app, panel, header, container, "notelens-recorder-pos");
 
-	const status = panel.createDiv({ cls: "notelens-recorder-status", text: tr("Lista. La grabación se guarda como MP3 en la bóveda y aparece en la pizarra.") });
-	const clock = panel.createDiv({ cls: "notelens-recorder-clock", text: "00:00" });
-	const meter = panel.createDiv({ cls: "notelens-recorder-meter" });
-	const meterFill = meter.createDiv({ cls: "notelens-recorder-meter-fill" });
-
-	const actions = panel.createDiv({ cls: "notelens-recorder-actions" });
-	const recordBtn = actions.createEl("button", { cls: "notelens-recorder-record" });
-	setIcon(recordBtn.createSpan(), "circle");
-	recordBtn.createSpan({ text: tr("Grabar") });
-	const stopBtn = actions.createEl("button", { cls: "notelens-recorder-stop" });
-	setIcon(stopBtn.createSpan(), "square");
-	stopBtn.createSpan({ text: tr("Detener y guardar") });
-	const cancelBtn = actions.createEl("button", { cls: "notelens-recorder-cancel", text: tr("Descartar") });
-
-	const dictation = panel.createEl("button", { cls: "notelens-recorder-dictation" });
+	const status = panel.createDiv({ cls: "notelens-recorder-status", attr: { role: "status" } });
+	const dictation = panel.createEl("button", { cls: "notelens-recorder-dictation", type: "button" });
 	setIcon(dictation.createSpan(), "captions");
-	dictation.createSpan({ text: tr("Dictado a texto (si tu sistema lo permite)") });
+	dictation.createSpan({ text: tr("Dictar texto en vez de grabar") });
 	dictation.onclick = () => host.startDictation();
 
+	const READY = tr("Pulsa para grabar. Al terminar, el audio queda en la pizarra.");
 	let state: State = "idle";
 	let recorder: MediaRecorder | null = null;
 	let stream: MediaStream | null = null;
 	let chunks: Blob[] = [];
-	let startedAt = 0;
-	let timer: number | null = null;
+	/** Time already recorded before the last pause, and when the current stretch began. */
+	let kept = 0;
+	let since = 0;
 	let analyser: AnalyserNode | null = null;
 	let audioContext: AudioContext | null = null;
-	let meterFrame = 0;
+	let frame = 0;
+	let bars: number[] = [];
+	let loudest = 0;
+	let lastBar = 0;
+	let discard = false;
+	let sureTimer: number | null = null;
+
+	const elapsed = () => (kept + (state === "recording" ? performance.now() - since : 0)) / 1000;
+	const live = () => state === "recording" || state === "paused";
+
+	const calmDiscard = () => {
+		if (sureTimer !== null) window.clearTimeout(sureTimer);
+		sureTimer = null;
+		cancelBtn.removeClass("is-sure");
+		cancelBtn.empty();
+		setIcon(cancelBtn, "trash-2");
+		cancelBtn.title = tr("Descartar");
+	};
 
 	const setState = (next: State) => {
 		state = next;
 		panel.setAttr("data-state", next);
-		recordBtn.disabled = next !== "idle";
-		stopBtn.disabled = next !== "recording";
-		cancelBtn.disabled = next !== "recording";
+		container.toggleClass("is-recording", live());
+		recordBtn.disabled = next === "requesting" || next === "encoding";
+		pauseBtn.empty();
+		setIcon(pauseBtn, next === "paused" ? "mic" : "pause");
+		pauseBtn.title = next === "paused" ? tr("Seguir grabando") : tr("Pausar");
+		pauseBtn.setAttr("aria-label", pauseBtn.title);
+		calmDiscard();
+	};
+
+	const drawWave = () => {
+		const ratio = Math.min(window.devicePixelRatio || 1, 3);
+		const w = wave.clientWidth, h = wave.clientHeight;
+		if (!w || !h) return;
+		if (wave.width !== Math.round(w * ratio)) { wave.width = Math.round(w * ratio); wave.height = Math.round(h * ratio); }
+		const ctx = wave.getContext("2d");
+		if (!ctx) return;
+		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+		ctx.clearRect(0, 0, w, h);
+		ctx.fillStyle = getComputedStyle(wave).color;
+		const step = 5, room = Math.floor(w / step);
+		const shown = bars.slice(-room);
+		for (let i = 0; i < room; i++) {
+			const level = shown[i - (room - shown.length)] ?? 0;
+			const tall = Math.max(2, level * h);
+			ctx.globalAlpha = level ? 1 : 0.3;
+			ctx.beginPath();
+			ctx.roundRect(w - (room - i) * step, (h - tall) / 2, 3, tall, 1.5);
+			ctx.fill();
+		}
+	};
+
+	const pump = () => {
+		if (!live()) return;
+		clock.setText(formatClock(elapsed()));
+		if (state === "recording" && analyser) {
+			const data = new Uint8Array(analyser.fftSize);
+			analyser.getByteTimeDomainData(data);
+			for (const v of data) loudest = Math.max(loudest, Math.abs(v - 128) / 128);
+			const now = performance.now();
+			if (now - lastBar >= BAR_EVERY) {
+				// The square root lifts a quiet voice, which is most of what a class sounds like.
+				bars.push(Math.min(1, Math.sqrt(loudest) * 1.1));
+				if (bars.length > 400) bars = bars.slice(-200);
+				loudest = 0;
+				lastBar = now;
+				drawWave();
+			}
+		}
+		frame = window.requestAnimationFrame(pump);
 	};
 
 	const cleanupStream = () => {
-		if (timer !== null) window.clearInterval(timer);
-		timer = null;
-		cancelAnimationFrame(meterFrame);
-		meterFill.setCssStyles({ width: "0%" });
+		window.cancelAnimationFrame(frame);
 		stream?.getTracks().forEach(track => track.stop());
 		stream = null;
 		void audioContext?.close();
@@ -144,24 +238,10 @@ export function createRecorderPanel(host: RecorderHost, container: HTMLElement):
 		analyser = null;
 	};
 
-	const tick = () => {
-		clock.setText(formatClock((performance.now() - startedAt) / 1000));
-	};
-
-	const pumpMeter = () => {
-		if (!analyser) return;
-		const data = new Uint8Array(analyser.fftSize);
-		analyser.getByteTimeDomainData(data);
-		let peak = 0;
-		for (const v of data) peak = Math.max(peak, Math.abs(v - 128) / 128);
-		meterFill.style.width = `${Math.min(100, Math.round(peak * 140))}%`;
-		meterFrame = window.requestAnimationFrame(pumpMeter);
-	};
-
 	const start = async () => {
-		if (state !== "idle") return;
+		if (state !== "idle" && state !== "saved") return;
 		if (typeof navigator.mediaDevices?.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
-			new Notice(tr("Este dispositivo no permite grabar audio desde Obsidian."));
+			status.setText(tr("Este dispositivo no permite grabar audio desde Obsidian."));
 			return;
 		}
 		setState("requesting");
@@ -171,10 +251,12 @@ export function createRecorderPanel(host: RecorderHost, container: HTMLElement):
 		} catch (error) {
 			setState("idle");
 			status.setText(explainMediaError(error));
-			new Notice(explainMediaError(error), 8000);
 			return;
 		}
 		chunks = [];
+		bars = [];
+		kept = 0;
+		discard = false;
 		const mimeType = pickMimeType();
 		recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
 		recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
@@ -185,59 +267,95 @@ export function createRecorderPanel(host: RecorderHost, container: HTMLElement):
 			analyser = audioContext.createAnalyser();
 			analyser.fftSize = 512;
 			source.connect(analyser);
-			pumpMeter();
-		} catch { /* the level meter is optional */ }
+		} catch { /* the wave is optional */ }
 		recorder.start(500);
-		startedAt = performance.now();
-		timer = window.setInterval(tick, 250);
-		tick();
+		since = performance.now();
 		setState("recording");
-		status.setText(tr("Grabando… pulsa «Detener y guardar» cuando termines."));
+		drawWave();
+		pump();
 	};
 
-	let discard = false;
+	let settled: (() => void)[] = [];
 	const finish = async () => {
-		const seconds = (performance.now() - startedAt) / 1000;
+		await store();
+		settled.forEach(done => done());
+		settled = [];
+	};
+
+	const store = async () => {
+		const seconds = elapsed();
 		const type = recorder?.mimeType || chunks[0]?.type || "audio/webm";
 		recorder = null;
 		cleanupStream();
 		if (discard || chunks.length === 0) {
+			status.setText(discard ? tr("Grabación descartada.") : tr("No se grabó nada."));
 			discard = false;
-			setState("idle");
-			clock.setText("00:00");
-			status.setText(chunks.length === 0 && !discard ? tr("No se grabó nada.") : tr("Grabación descartada."));
 			chunks = [];
+			setState("idle");
 			return;
 		}
 		setState("encoding");
-		status.setText(tr("Convirtiendo a MP3…"));
+		status.setText(tr("Guardando…"));
 		try {
 			const blob = new Blob(chunks, { type });
+			const sound = await packSound(blob, seconds, fraction => status.setText(tr("Guardando… {p0} %", { p0: Math.round(fraction * 100) })));
+			await host.saveRecording(sound.data, seconds, sound.extension);
 			chunks = [];
-			const mp3 = await encodeMp3(blob, fraction => status.setText(tr("Convirtiendo a MP3… {p0}%", { p0: Math.round(fraction * 100) })));
-			await host.saveRecording(mp3, seconds);
-			status.setText(tr("Guardada ({p0}) y añadida a la pizarra.", { p0: formatClock(seconds) }));
+			status.setText(tr("Guardada: {p0}. Ya está en la pizarra.", { p0: formatClock(seconds) }));
+			setState("saved");
 		} catch (error) {
 			console.error("NoteLens: recording failed", error);
 			status.setText(tr("No se pudo guardar la grabación."));
 			new Notice(tr("No se pudo guardar la grabación."));
-		} finally {
 			setState("idle");
-			clock.setText("00:00");
 		}
 	};
 
+	const stop = () => {
+		if (!recorder || recorder.state === "inactive") return;
+		if (state === "recording") kept += performance.now() - since;
+		state = "paused";
+		recorder.stop();
+	};
+
 	recordBtn.onclick = () => void start();
-	stopBtn.onclick = () => { if (recorder && recorder.state !== "inactive") recorder.stop(); };
-	cancelBtn.onclick = () => { discard = true; if (recorder && recorder.state !== "inactive") recorder.stop(); };
+	stopBtn.onclick = stop;
+	pauseBtn.onclick = () => {
+		if (state === "recording") {
+			kept += performance.now() - since;
+			recorder?.pause();
+			setState("paused");
+		} else if (state === "paused") {
+			recorder?.resume();
+			since = performance.now();
+			setState("recording");
+		}
+	};
+	// A lesson is not thrown away with one slip: the first press asks, the second does.
+	cancelBtn.onclick = () => {
+		if (elapsed() < 3 || cancelBtn.hasClass("is-sure")) { discard = true; stop(); return; }
+		cancelBtn.addClass("is-sure");
+		cancelBtn.setText(tr("¿Descartar?"));
+		cancelBtn.title = tr("Pulsa otra vez para descartarla");
+		sureTimer = window.setTimeout(calmDiscard, 3000);
+	};
 
 	let open = false;
 	const toggle = () => {
-		if (open && state === "recording") { new Notice(tr("Detén o descarta la grabación antes de cerrar la grabadora.")); return; }
+		if (open && live()) { new Notice(tr("Termina o descarta la grabación antes de cerrarla.")); return; }
 		open = !open;
 		panel.toggleClass("hidden", !open);
+		if (open && state !== "encoding") { status.setText(READY); setState("idle"); }
 	};
 	closeBtn.onclick = toggle;
 	setState("idle");
-	return { toggle, isOpen: () => open };
+	return {
+		toggle, isOpen: () => open, isLive: live,
+		settle: () => {
+			if (!live() && state !== "encoding") return Promise.resolve();
+			const done = new Promise<void>(resolve => settled.push(resolve));
+			if (live()) stop();
+			return done;
+		}
+	};
 }

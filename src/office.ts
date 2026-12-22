@@ -195,6 +195,9 @@ export class OfficeSession {
 
 	get hasChanges(): boolean { return this.changed; }
 
+	/** serialize() takes the changes as saved; a write that failed gives them back. */
+	markUnsaved(): void { this.changed = true; }
+
 	private undoStack: Snapshot[] = [];
 	private redoStack: Snapshot[] = [];
 	private lastTyping = 0;

@@ -1,3 +1,5 @@
+import { cellText } from "./table-formulas";
+import { CORNELL } from "./paper";
 import { jsPDF } from "jspdf";
 import { RasterImage } from "./dom-raster";
 import { OneNoteDocument, Shape, Stroke } from "./types";
@@ -158,6 +160,32 @@ function drawPaper(pdf: jsPDF, doc: OneNoteDocument): void {
 		pdf.setLineWidth(0.12);
 		for (let y = 26 * SCENE_TO_MM; y < A4_H_MM; y += 26 * SCENE_TO_MM) pdf.line(0, y, A4_W_MM, y);
 	}
+	const ruled = (step: number) => {
+		pdf.setDrawColor(220, 225, 232);
+		pdf.setLineWidth(0.12);
+		for (let y = step * SCENE_TO_MM; y < A4_H_MM; y += step * SCENE_TO_MM) pdf.line(0, y, A4_W_MM, y);
+	};
+	if (doc.background === "cornell") {
+		ruled(26);
+		pdf.setDrawColor(150, 162, 180);
+		pdf.setLineWidth(0.3);
+		const foot = A4_H_MM - CORNELL.summary * SCENE_TO_MM;
+		pdf.line(CORNELL.cue * SCENE_TO_MM, 0, CORNELL.cue * SCENE_TO_MM, foot);
+		pdf.line(0, foot, A4_W_MM, foot);
+	}
+	if (doc.background === "music") {
+		pdf.setDrawColor(150, 162, 180);
+		pdf.setLineWidth(0.18);
+		const gap = 26 * 0.45 * SCENE_TO_MM;
+		for (let top = gap * 3; top + gap * 4 < A4_H_MM; top += gap * 11) for (let i = 0; i < 5; i++) pdf.line(0, top + gap * i, A4_W_MM, top + gap * i);
+	}
+	if (doc.background === "isometric") {
+		pdf.setDrawColor(222, 227, 234);
+		pdf.setLineWidth(0.1);
+		const h = 26 * 1.2 * SCENE_TO_MM, w = h * Math.sqrt(3), drop = A4_W_MM / Math.sqrt(3);
+		for (let x = 0; x < A4_W_MM; x += w / 2) pdf.line(x, 0, x, A4_H_MM);
+		for (let y = -drop; y < A4_H_MM + drop; y += h) { pdf.line(0, y, A4_W_MM, y + drop); pdf.line(0, y, A4_W_MM, y - drop); }
+	}
 	if (doc.marginEnabled || doc.background === "margin") {
 		pdf.setDrawColor(214, 51, 108);
 		pdf.setLineWidth(0.36);
@@ -307,7 +335,7 @@ function drawTables(pdf: jsPDF, page: SceneBounds, doc: OneNoteDocument): void {
 					pdf.rect(cx, cy, cellW, cellH, "F");
 				}
 				pdf.rect(cx, cy, cellW, cellH, "S");
-				const content = table.cells[row]?.[col] ?? "";
+				const content = cellText(table.cells, row, col);
 				if (content) {
 					const bold = (table.header && row === 0) || (table.headerColumn && col === 0);
 					pdf.setFont("helvetica", bold ? "bold" : "normal");
